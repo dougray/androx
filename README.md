@@ -62,3 +62,11 @@ tap "Show web login code" and type the one-time code into the page. To open it f
 a laptop, the app has an explicit "Allow other devices on this network" switch;
 that traffic is **not encrypted** until the VPN/TLS milestone, so only use it on a
 network you trust. Workloads and graphs are simulated for now.
+
+## Licence
+
+Androx is free and open-source software, licensed under the **GNU Affero General Public License v3.0 only** (AGPL-3.0). See [LICENSE](LICENSE).
+
+In plain words: you may use, study, change and share Androx. If you distribute it, or run a modified version as a network service for others, you must make your version's source available under the same licence. Anything built from Androx stays free and open source.
+
+Androx is an independent project. It is not affiliated with or endorsed by Proxmox.
