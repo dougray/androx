@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
-# Fail (exit 1) if the repo pulls in third-party dependencies (dugcanlift's no-dependency rule).
+# Exit 1 if the repo pulls in third-party dependencies (dugcanlift's no-dependency rule): package/build manifests,
+# vendored or binary libraries, git submodules, and any CI action not provided by GitHub.
+# Exit 2 if the scan could not run.
 # Usage: scan-dependencies.sh [repo-dir]
 set -uo pipefail
-cd "${1:-.}"
-out="$(git ls-files -co --exclude-standard | grep -E '(^|/)(pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|package(-lock)?\.json|requirements\.txt|Cargo\.toml|go\.mod)$|\.jar$|(^|/)lib/')"
-if [ -n "$out" ]; then echo "third-party dependency files:"; echo "$out"; exit 1; fi
-exit 0
+. "$(dirname "$0")/lib-scan.sh"
+scan_init "${1:-.}"
+hits="$(git ls-files -z -co --exclude-standard | tr '\0' '\n' | grep -E \
+  '(^|/)(pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|gradlew(\.bat)?|package(-lock)?\.json|yarn\.lock|requirements\.txt|pyproject\.toml|Pipfile(\.lock)?|poetry\.lock|Cargo\.(toml|lock)|go\.(mod|sum)|Package\.swift|Podfile|Gemfile|\.gitmodules)$|(^|/)(libs?|vendor|node_modules)/|\.(jar|aar|so|dylib|dll)$|(^|/)gradle/wrapper/' \
+  | sed 's/$/: third-party dependency file/')"$'\n'
+scan_grep -nE -e '^[[:space:]-]*uses:'
+hits+="$(printf '%s' "$OUT" | grep -E '^\.github/workflows/' | grep -vE 'uses:[[:space:]]*(actions|github)/|uses:[[:space:]]*\./' | sed 's/$/  <- action not provided by GitHub/')"$'\n'
+scan_finish "$hits"
