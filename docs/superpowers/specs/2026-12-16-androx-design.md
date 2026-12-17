@@ -248,3 +248,45 @@ Android Keystore both support, keeping the "platform crypto only, never
 home-made" rule. `NodeIdentity.fromKeys(...)` wraps a non-exportable Keystore
 private key; such an identity can sign but can never be written to a file. On
 Android the node identity key is generated inside the Keystore.
+
+## Milestone 3 decisions (web UI, 2026-12-17)
+
+dugcanlift opted out of questions ("just pick the safest default and go"), so these
+are my calls, safest first:
+
+- **Where it listens:** the web UI binds to this phone's loopback only by
+  default. Opening it from another device is an explicit opt-in in the app,
+  bound to the Wi-Fi/LAN address only, with a warning that HTTP is not
+  encrypted. Never cellular, never a wildcard address.
+- **Login:** a one-time code shown on the phone (same alphabet as pairing,
+  2 minute life, wiped after 5 wrong tries). Sessions are random 256-bit
+  tokens, HttpOnly + SameSite=Strict cookies, 15 minute idle and 1 hour
+  absolute limits, at most 8 at once, logout available.
+- **Web hardening:** `Host` must match the bound address (stops DNS rebinding);
+  every POST needs a matching `Origin` and an `X-Androx: 1` header (CSRF);
+  strict Content-Security-Policy (no inline script, no external resources),
+  `nosniff`, `no-store`, `no-referrer`. HTTP/1.1 parsed by our own strict,
+  size-limited server (`com.sun.net.httpserver` does not exist on Android).
+- **Remote commands:** signed requests `workloads`, `start`, `stop` between
+  trusted peers, answered with signed replies and audited on both sides. Any
+  trusted peer may command any other (a cluster is one trust domain); that is
+  stated in the threat model.
+- **Replay safety across restarts:** the signed-message counter is seeded from
+  the clock and each receiver's highest-seen counter per peer is persisted, so
+  a captured start/stop cannot be replayed after a restart.
+- **Persistence:** trusted peers, revocations and last-seen counters are saved
+  atomically to a strict-parsed file (closes the milestone 2B review finding).
+- **Data:** workloads and graphs are simulated (real VMs wait for hardware);
+  real CPU/battery/memory come from the phone. Graph history is an in-memory
+  ring buffer sampled every 5 seconds.
+- **Assets:** HTML, JS and CSS live as Java text blocks in the core, so they are
+  tested on the JVM and need no Android asset packaging. Graphs are drawn on a
+  `<canvas>` by our own JS. No framework, no CDN.
+- **Non-goals:** TLS (planned with the VPN milestone), multi-user accounts,
+  real VM control, an iPhone client.
+
+### CI/CD checks for milestone 3
+Same gate as before: GitHub Actions `test`, `scans`, `android-build`, `codeql`
+(public repo; never run on GitHub yet). Green means all four pass. Locally:
+`./test.sh`, `scripts/test-scans.sh`, the three scans, `android/build.sh`, and
+`android/verify-web.sh` on one emulator (login over an adb-forwarded port).
