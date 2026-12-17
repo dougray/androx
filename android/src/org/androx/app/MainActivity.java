@@ -5,48 +5,101 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputType;
 import android.util.Log;
+import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.HashMap;
+import java.util.Map;
 import org.androx.join.ClusterNode;
+import org.androx.join.Peer;
+import org.androx.node.NodeStats;
 
-/** Starts the node service and shows what this node is doing. */
+/** Starts the node service; shows this node, pairing controls, nearby nodes and trusted peers. */
 public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private TextView view;
+    private final Map<String, String> statusByNodeId = new HashMap<>();
+    private LinearLayout dynamic;
     private Button toggle;
+    private EditText manual;
+    private Discovery discovery;
     private boolean stoppedByUser;
     private String selfTest = "running";
+    private String pairingCode;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(0xFFFFFFFF);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFFFFFFFF);
         root.setPadding(48, 420, 48, 48);
-        view = new TextView(this);
-        view.setTextSize(18f);
-        view.setTextColor(0xFF111111);
-        toggle = new Button(this);
-        toggle.setText("Stop node");
-        toggle.setOnClickListener(v -> {
+        scroll.addView(root);
+
+        dynamic = new LinearLayout(this);
+        dynamic.setOrientation(LinearLayout.VERTICAL);
+        root.addView(dynamic);
+
+        root.addView(label("Pair with a node by address"));
+        manual = new EditText(this);
+        manual.setHint("host:port");
+        manual.setTextColor(0xFF111111);
+        manual.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        root.addView(manual);
+        root.addView(button("Pair...", v -> {
+            String a = manual.getText().toString().trim();
+            if (!a.isEmpty()) startPair(a);
+        }));
+
+        toggle = button("Stop node", v -> {
             if (stoppedByUser) {
                 stoppedByUser = false;
                 startForegroundService(new Intent(this, NodeService.class));
             } else {
                 stoppedByUser = true;
+                pairingCode = null;
+                stopDiscovery();
                 stopService(new Intent(this, NodeService.class));
             }
         });
-        root.addView(view);
         root.addView(toggle);
-        setContentView(root);
+        setContentView(scroll);
 
         selfTest = SelfTest.run();
         Log.i("androx-selftest", selfTest);
         startForegroundService(new Intent(this, NodeService.class));
+    }
+
+    private TextView label(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(16f);
+        t.setTextColor(0xFF111111);
+        t.setPadding(0, 32, 0, 8);
+        return t;
+    }
+
+    private Button button(String s, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private void startPair(String address) {
+        Intent i = new Intent(this, PairActivity.class);
+        i.putExtra(PairActivity.EXTRA_ADDRESS, address);
+        startActivity(i);
+    }
+
+    private void stopDiscovery() {
+        if (discovery != null) discovery.stop();
+        discovery = null;
     }
 
     @Override
@@ -59,25 +112,72 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         handler.removeCallbacks(refresh);
+        stopDiscovery();
         super.onPause();
+    }
+
+    private void refreshStatus(ClusterNode node, Peer p) {
+        statusByNodeId.put(p.nodeId(), "checking...");
+        new Thread(() -> {
+            String s;
+            try {
+                NodeStats st = node.statusOf(p.nodeId());
+                s = "online, battery " + st.batteryPercent() + "%";
+            } catch (RuntimeException e) {
+                s = "unreachable";
+            }
+            String result = s;
+            runOnUiThread(() -> statusByNodeId.put(p.nodeId(), result));
+        }).start();
     }
 
     private final Runnable refresh = new Runnable() {
         @Override
         public void run() {
             ClusterNode node = NodeService.node();
-            StringBuilder sb = new StringBuilder("Androx node\n\n");
+            dynamic.removeAllViews();
             toggle.setText(stoppedByUser ? "Start node" : "Stop node");
+            dynamic.addView(label("Androx node"));
             if (node == null) {
-                sb.append(stoppedByUser ? "Stopped" : "Starting...");
+                dynamic.addView(label(stoppedByUser ? "Stopped" : "Starting..."));
             } else {
-                sb.append("Fingerprint\n").append(node.fingerprint()).append("\n\n")
-                        .append("Address\n").append(node.address()).append("\n\n")
-                        .append("Paired nodes: ").append(node.peers().size()).append("\n\n");
+                if (discovery == null) {
+                    discovery = new Discovery(MainActivity.this);
+                    discovery.start(Integer.parseInt(node.address().substring(node.address().lastIndexOf(':') + 1)));
+                }
+                dynamic.addView(label("Fingerprint: " + node.fingerprint() + "\nAddress: " + node.address()));
+                if (pairingCode == null) {
+                    dynamic.addView(button("Show pairing code", v -> pairingCode = node.issuePairingCode()));
+                } else {
+                    dynamic.addView(label("Pairing code: " + pairingCode
+                            + "\nThis phone's fingerprint: " + node.fingerprint()
+                            + "\nThe other phone must show this same fingerprint after it enters the code."));
+                    dynamic.addView(button("Cancel pairing codes", v -> { node.cancelPairingCodes(); pairingCode = null; }));
+                }
+                dynamic.addView(label("Nearby nodes"));
+                int shown = 0;
+                for (Discovery.Found f : discovery.found()) {
+                    if (f.self()) continue;
+                    shown++;
+                    dynamic.addView(button("Pair with " + f.address(), v -> startPair(f.address())));
+                }
+                if (shown == 0) dynamic.addView(label("None found"));
+                dynamic.addView(label("Trusted nodes"));
+                if (node.peers().isEmpty()) dynamic.addView(label("None yet"));
+                for (Peer p : node.peers()) {
+                    String st = statusByNodeId.getOrDefault(p.nodeId(), "status unknown");
+                    dynamic.addView(label(org.androx.join.Fingerprint.of(p.nodeId()) + "\n" + p.address() + "\n" + st));
+                    LinearLayout row = new LinearLayout(MainActivity.this);
+                    row.addView(button("Refresh", v -> refreshStatus(node, p)));
+                    row.addView(button("Revoke", v -> {
+                        node.revoke(p.nodeId());
+                        statusByNodeId.remove(p.nodeId());
+                    }));
+                    dynamic.addView(row);
+                }
             }
-            sb.append("Self-test: ").append(selfTest);
-            view.setText(sb.toString());
-            handler.postDelayed(this, 1000);
+            dynamic.addView(label("Self-test: " + selfTest));
+            handler.postDelayed(this, 2000);
         }
     };
 }
