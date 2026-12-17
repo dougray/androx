@@ -186,3 +186,28 @@ Security rules for every milestone (my proposals, for dugcanlift to adjust):
 - Exact AVF control interface and whether Docker runs in the guest.
 - Whether `NsdManager` works between emulators (may need a documented fallback).
 - Test layout and package structure.
+
+## Milestone 2 decisions (2026-12-16, approved by dugcanlift)
+
+Scope: Part A, a pure-Java join protocol (this section); Part B, the Android app
+with `NsdManager` discovery, built with plain Android SDK build-tools (`aapt2`,
+`d8`, `apksigner`) and a bash script, **no Gradle** (dugcanlift's choice).
+
+Part A, my calls:
+- Pairing: a one-time code (10 characters from a 32-symbol alphabet, 50 bits,
+  from `SecureRandom`) shown on an existing node, with a short expiry and a
+  limit on failed attempts. The code is never sent: each side proves it knows
+  it with an HMAC-SHA256 (`javax.crypto`) bound to its public key and a nonce.
+  This gives mutual authentication using platform crypto only. Residual risk:
+  a captured exchange allows offline guessing of a 50-bit code within its
+  short lifetime; a real PAKE would mean writing our own crypto, which we avoid.
+- Joiner and responder each sign with their Ed25519 identity (proof of key
+  possession). The responder records the joiner as trusted; the joiner records
+  the responder. Denials are generic (no hint which check failed) and logged.
+- After joining, every message is signed and carries a per-sender counter;
+  unknown or revoked senders are refused (deny by default). A revoked node id
+  cannot rejoin even with a fresh code until an admin clears it.
+- Transport is an `Endpoint` interface with an in-memory network now; real
+  sockets arrive with the Android app.
+- Out of scope for Part A: copying the trust list to third nodes and quorum
+  (milestone 3 design), the web UI, VPN.
