@@ -24,7 +24,7 @@ public class ClusterNodeTest {
     }
 
     private ClusterNode paired(ClusterNode hub, ClusterNode spoke, String hubAddress) {
-        spoke.joinCluster(hubAddress, hub.issuePairingCode());
+        spoke.confirm(spoke.joinPending(hubAddress, hub.issuePairingCode()));
         return spoke;
     }
 
@@ -175,7 +175,7 @@ public class ClusterNodeTest {
                 // junk is meant to be denied
             }
         }
-        node("good.local", NodeIdentity.generate(), 5).joinCluster("hub.local", code);
+        node("good.local", NodeIdentity.generate(), 5).joinPending("hub.local", code);
         Check.equal(1, hub.peers().size());
     }
 
@@ -184,7 +184,7 @@ public class ClusterNodeTest {
         String code = hub.issuePairingCode();
         hub.cancelPairingCodes();
         ClusterNode late = node("late.local", NodeIdentity.generate(), 5);
-        Check.throwsA(JoinDeniedException.class, () -> late.joinCluster("hub.local", code));
+        Check.throwsA(JoinDeniedException.class, () -> late.joinPending("hub.local", code));
         Check.equal("pairing.cancelled", hub.audit().events().get(hub.audit().events().size() - 2).kind());
     }
 }
