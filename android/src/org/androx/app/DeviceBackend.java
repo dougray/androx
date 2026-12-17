@@ -6,11 +6,16 @@ import android.os.BatteryManager;
 import java.util.List;
 import org.androx.node.NodeBackend;
 import org.androx.node.NodeStats;
+import org.androx.node.SimulatedBackend;
 import org.androx.node.Workload;
 
-/** Reports this phone's real memory and battery. Running workloads needs the Linux VM backend, which comes later. */
+/**
+ * Reports this phone's real memory and battery. Workloads are simulated (in memory) until the Linux VM
+ * backend exists; nothing here starts a real process.
+ */
 final class DeviceBackend implements NodeBackend {
     private final Context context;
+    private final SimulatedBackend workloads = new SimulatedBackend(0, 8L * 1024 * 1024 * 1024, 100);
 
     DeviceBackend(Context context) {
         this.context = context.getApplicationContext();
@@ -18,7 +23,7 @@ final class DeviceBackend implements NodeBackend {
 
     @Override
     public String backendName() {
-        return "android-device";
+        return "android-device+simulated-workloads";
     }
 
     @Override
@@ -32,16 +37,16 @@ final class DeviceBackend implements NodeBackend {
 
     @Override
     public Workload start(String name, String image, long memBytes) {
-        throw new IllegalStateException("workloads need the Linux VM backend (not built yet)");
+        return workloads.start(name, image, memBytes);
     }
 
     @Override
     public void stop(String workloadId) {
-        throw new IllegalArgumentException("no workloads on this backend");
+        workloads.stop(workloadId);
     }
 
     @Override
     public List<Workload> list() {
-        return List.of();
+        return workloads.list();
     }
 }

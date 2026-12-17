@@ -20,6 +20,12 @@ import org.androx.identity.NodeIdentity;
 import org.androx.join.ClusterNode;
 import org.androx.join.LanAddress;
 import org.androx.join.TcpNetwork;
+import org.androx.web.LoginCodes;
+import org.androx.web.MiniHttp;
+import org.androx.web.Sessions;
+import org.androx.web.StatsHistory;
+import org.androx.web.StatsSampler;
+import org.androx.web.WebApi;
 
 /** Runs this phone's Androx node: identity from the Keystore, TCP listener on the Wi-Fi/LAN address only. */
 public class NodeService extends Service {
@@ -30,11 +36,39 @@ public class NodeService extends Service {
     private static final Object LOCK = new Object();
     private static ClusterNode node;
     private static TcpNetwork network;
+    private static LoginCodes loginCodes;
+    private static StatsSampler sampler;
+    private static MiniHttp webLocal;
+    private static MiniHttp webLan;
+    private static String webLanAddress;
+    static final String PREF_WEB_LAN = "web_lan";
+    private static final int WEB_PORT = 8080;
 
     /** The running node, or null if the service is not running. */
     public static ClusterNode node() {
         synchronized (LOCK) {
             return node;
+        }
+    }
+
+    /** Codes for logging in to the web UI, or null if the node is not running. */
+    static LoginCodes loginCodes() {
+        synchronized (LOCK) {
+            return loginCodes;
+        }
+    }
+
+    /** The loopback URL of the web UI, or null. */
+    static String webUrl() {
+        synchronized (LOCK) {
+            return webLocal == null ? null : "http://127.0.0.1:" + webLocal.port();
+        }
+    }
+
+    /** The LAN URL of the web UI if the user allowed other devices, else null. */
+    static String webLanUrl() {
+        synchronized (LOCK) {
+            return webLan == null ? null : "http://" + webLanAddress + ":" + webLan.port();
         }
     }
 
@@ -64,19 +98,58 @@ public class NodeService extends Service {
             NodeIdentity id = KeystoreIdentity.loadOrCreate();
             String ip = LanAddress.choose(lanInterfaces()).orElse("127.0.0.1");
             TcpNetwork net = new TcpNetwork(32, 5000);
+            java.nio.file.Path trustFile = new java.io.File(getFilesDir(), "trust.txt").toPath();
             ClusterNode created;
             try {
-                created = new ClusterNode(ip + ":" + DEFAULT_PORT, id, new DeviceBackend(this), Clock.systemUTC(), net);
+                created = new ClusterNode(ip + ":" + DEFAULT_PORT, id, new DeviceBackend(this), Clock.systemUTC(), net, trustFile);
             } catch (IllegalStateException portBusy) {
-                created = new ClusterNode(ip + ":0", id, new DeviceBackend(this), Clock.systemUTC(), net);
+                created = new ClusterNode(ip + ":0", id, new DeviceBackend(this), Clock.systemUTC(), net, trustFile);
             }
             network = net;
             node = created;
+            startWeb(created, ip);
             Log.i(TAG, "listening on " + created.address() + " fingerprint " + created.fingerprint());
         } catch (Exception e) {
             Log.e(TAG, "could not start node", e);
             stopSelf();
         }
+    }
+
+    private void startWeb(ClusterNode created, String lanIp) {
+        Clock clock = Clock.systemUTC();
+        loginCodes = new LoginCodes(clock);
+        Sessions sessions = new Sessions(clock);
+        StatsHistory history = new StatsHistory(120);
+        sampler = new StatsSampler(created, history, clock);
+        sampler.start(5000);
+        webLocal = listen("127.0.0.1", created, history, sessions);
+        boolean lanAllowed = getSharedPreferences("androx", MODE_PRIVATE).getBoolean(PREF_WEB_LAN, false);
+        if (lanAllowed && !lanIp.equals("127.0.0.1")) {
+            webLan = listen(lanIp, created, history, sessions);
+            webLanAddress = lanIp;
+        }
+        Log.i(TAG, "web UI on " + webUrl() + (webLan != null ? " and " + webLanUrl() : " (this phone only)"));
+    }
+
+    private MiniHttp listen(String host, ClusterNode created, StatsHistory history, Sessions sessions) {
+        MiniHttp server = null;
+        WebApi[] api = new WebApi[1];
+        for (int port : new int[] {WEB_PORT, 0}) {
+            try {
+                // The handler needs the real port for its Host check, so bind first with a forwarding handler.
+                server = new MiniHttp(host, port, r -> api[0].handle(r), 8, 5000);
+                break;
+            } catch (IllegalStateException busy) {
+                Log.w(TAG, "web port " + port + " busy on " + host);
+            }
+        }
+        if (server == null) throw new IllegalStateException("cannot start the web UI");
+        int p = server.port();
+        java.util.Set<String> hosts = host.equals("127.0.0.1")
+                ? java.util.Set.of("127.0.0.1:" + p, "localhost:" + p)
+                : java.util.Set.of(host + ":" + p);
+        api[0] = new WebApi(created, loginCodes, sessions, history, hosts);
+        return server;
     }
 
     private static Map<String, List<String>> lanInterfaces() {
@@ -96,7 +169,14 @@ public class NodeService extends Service {
     @Override
     public void onDestroy() {
         synchronized (LOCK) {
+            if (webLocal != null) webLocal.close();
+            if (webLan != null) webLan.close();
+            if (sampler != null) sampler.close();
             if (network != null) network.close();
+            webLocal = null;
+            webLan = null;
+            sampler = null;
+            loginCodes = null;
             network = null;
             node = null;
         }

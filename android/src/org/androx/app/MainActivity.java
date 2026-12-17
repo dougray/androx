@@ -31,6 +31,7 @@ public class MainActivity extends Activity {
     private android.content.SharedPreferences prefs;
     private String selfTest = "running";
     private String pairingCode;
+    private String webCode;
     private String lastSignature = "";
 
     @Override
@@ -69,6 +70,7 @@ public class MainActivity extends Activity {
                 stoppedByUser = true;
                 prefs.edit().putBoolean("stopped", true).apply();
                 pairingCode = null;
+                webCode = null;
                 stopDiscovery();
                 stopService(new Intent(this, NodeService.class));
             }
@@ -176,6 +178,31 @@ public class MainActivity extends Activity {
                             + "\nThe other phone must show this same fingerprint after it enters the code."));
                     out.addView(button("Cancel pairing codes", v -> { node.cancelPairingCodes(); pairingCode = null; }));
                 }
+                out.addView(label("Web UI: " + NodeService.webUrl()
+                        + (NodeService.webLanUrl() != null ? "\nAlso on your network: " + NodeService.webLanUrl() : "\n(only on this phone)")));
+                if (webCode == null) {
+                    out.addView(button("Show web login code", v -> {
+                        org.androx.web.LoginCodes lc = NodeService.loginCodes();
+                        if (lc == null) return;
+                        webCode = lc.issue();
+                        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                            Log.i("androx-web-debug", webCode);
+                        }
+                    }));
+                } else {
+                    out.addView(label("Web login code: " + webCode + "\nIt works once and expires in 2 minutes."));
+                    out.addView(button("Hide web login code", v -> webCode = null));
+                }
+                boolean lan = prefs.getBoolean(NodeService.PREF_WEB_LAN, false);
+                out.addView(label(lan
+                        ? "Other devices on this network can open the web UI. It is NOT encrypted: anyone on the network could read it."
+                        : "Only this phone can open the web UI."));
+                out.addView(button(lan ? "Stop allowing other devices" : "Allow other devices on this network (unencrypted)", v -> {
+                    prefs.edit().putBoolean(NodeService.PREF_WEB_LAN, !lan).apply();
+                    webCode = null;
+                    stopService(new Intent(MainActivity.this, NodeService.class));
+                    handler.postDelayed(() -> startForegroundService(new Intent(MainActivity.this, NodeService.class)), 1000);
+                }));
                 out.addView(label("Nearby nodes"));
                 int shown = 0;
                 for (Discovery.Found f : discovery.found()) {
