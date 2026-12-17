@@ -1,0 +1,13 @@
+Androx
+Copyright (C) 2026 dugcanlift
+
+Androx is free software licensed under the GNU Affero General Public License,
+version 3 only (see LICENSE). If you copy, modify or distribute it, you must
+keep this notice and the copyright notices in the source files.
+
+Concept and design: dugcanlift. The idea of clustering old phones into a
+secure, portable home lab, and the design decisions recorded in docs/, are
+credited to dugcanlift.
+
+Androx is an independent project and is not affiliated with or endorsed by
+Proxmox.

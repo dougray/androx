@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 dugcanlift
 package org.androx.node;
 
 /** One definition of which names and ids Androx accepts, shared by backends and cluster state. */

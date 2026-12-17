@@ -69,4 +69,8 @@ Androx is free and open-source software, licensed under the **GNU Affero General
 
 In plain words: you may use, study, change and share Androx. If you distribute it, or run a modified version as a network service for others, you must make your version's source available under the same licence. Anything built from Androx stays free and open source.
 
+## Credit
+
+Concept, design and code by **dugcanlift**. The idea of turning old phones into a secure, portable home-lab cluster, and the design record in `docs/`, are credited to dugcanlift. If you build on Androx or its ideas, please keep the notices in `NOTICE` and the source files and credit the project (see `CITATION.cff`).
+
 Androx is an independent project. It is not affiliated with or endorsed by Proxmox.

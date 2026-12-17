@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 dugcanlift
 # Checks the web UI on ONE EMULATOR (never a physical phone): login with the on-screen code over an
 # adb-forwarded port, list the cluster, start and stop a (simulated) workload, and prove the refusals.
 # Usage: android/verify-web.sh <avd-name> [port]      (STOP=1 shuts the emulator down afterwards)
