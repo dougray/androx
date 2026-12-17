@@ -1,0 +1,153 @@
+package org.androx.join;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Real-socket transport: one framed request and one framed reply per connection.
+ * Bounded on every side: connection cap, per-read timeout, and an overall
+ * deadline of three timeouts so a client that dribbles bytes cannot hold a slot.
+ * Messages are signed by the protocol but this transport does not encrypt them.
+ */
+public final class TcpNetwork implements Network {
+    private final Semaphore permits;
+    private final int ioTimeoutMillis;
+    private final List<ServerSocket> servers = new CopyOnWriteArrayList<>();
+    private final ExecutorService workers = Executors.newCachedThreadPool(daemon("androx-tcp"));
+    private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor(daemon("androx-watchdog"));
+
+    public TcpNetwork(int maxConnections, int ioTimeoutMillis) {
+        if (maxConnections < 1 || ioTimeoutMillis < 1) throw new IllegalArgumentException("limits must be positive");
+        this.permits = new Semaphore(maxConnections);
+        this.ioTimeoutMillis = ioTimeoutMillis;
+    }
+
+    @Override
+    public String register(String address, Endpoint endpoint) {
+        String[] hp = hostPort(address);
+        try {
+            ServerSocket ss = new ServerSocket();
+            ss.setReuseAddress(true);
+            ss.bind(new InetSocketAddress(hp[0], Integer.parseInt(hp[1])));
+            servers.add(ss);
+            workers.execute(() -> acceptLoop(ss, endpoint));
+            return hp[0] + ":" + ss.getLocalPort();
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot listen on " + address, e);
+        }
+    }
+
+    @Override
+    public Endpoint connect(String address) {
+        String[] hp = hostPort(address);
+        int port = Integer.parseInt(hp[1]);
+        return message -> {
+            try (Socket s = new Socket()) {
+                ScheduledFuture<?> deadline = watchdog.schedule(() -> closeQuietly(s), 3L * ioTimeoutMillis, TimeUnit.MILLISECONDS);
+                try {
+                    s.connect(new InetSocketAddress(hp[0], port), ioTimeoutMillis);
+                    s.setSoTimeout(ioTimeoutMillis);
+                    FrameCodec.write(s.getOutputStream(), message);
+                    return FrameCodec.read(s.getInputStream());
+                } finally {
+                    deadline.cancel(false);
+                }
+            } catch (IOException e) {
+                throw new IllegalStateException("cannot reach " + address, e);
+            }
+        };
+    }
+
+    @Override
+    public void close() {
+        for (ServerSocket ss : servers) {
+            try {
+                ss.close();
+            } catch (IOException ignored) {
+                // closing anyway
+            }
+        }
+        workers.shutdownNow();
+        watchdog.shutdownNow();
+    }
+
+    private void acceptLoop(ServerSocket ss, Endpoint endpoint) {
+        while (!ss.isClosed()) {
+            Socket s;
+            try {
+                s = ss.accept();
+            } catch (IOException e) {
+                return;
+            }
+            if (!permits.tryAcquire()) {
+                closeQuietly(s);
+                continue;
+            }
+            try {
+                workers.execute(() -> serve(s, endpoint));
+            } catch (RuntimeException e) { // pool shut down
+                closeQuietly(s);
+                permits.release();
+                return;
+            }
+        }
+    }
+
+    private void serve(Socket s, Endpoint endpoint) {
+        ScheduledFuture<?> deadline = null;
+        try {
+            deadline = watchdog.schedule(() -> closeQuietly(s), 3L * ioTimeoutMillis, TimeUnit.MILLISECONDS);
+            s.setSoTimeout(ioTimeoutMillis);
+            byte[] request = FrameCodec.read(s.getInputStream());
+            FrameCodec.write(s.getOutputStream(), endpoint.request(request));
+        } catch (IOException | RuntimeException e) {
+            // a misbehaving client just loses its connection
+        } finally {
+            if (deadline != null) deadline.cancel(false);
+            closeQuietly(s);
+            permits.release();
+        }
+    }
+
+    private static String[] hostPort(String address) {
+        int i = address == null ? -1 : address.lastIndexOf(':');
+        if (i <= 0 || i == address.length() - 1) throw new IllegalArgumentException("address must be host:port");
+        String host = address.substring(0, i);
+        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
+        int port;
+        try {
+            port = Integer.parseInt(address.substring(i + 1));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("bad port in " + address);
+        }
+        if (port < 0 || port > 65535) throw new IllegalArgumentException("bad port in " + address);
+        return new String[] {host, Integer.toString(port)};
+    }
+
+    private static void closeQuietly(Socket s) {
+        try {
+            s.close();
+        } catch (IOException ignored) {
+            // already closed
+        }
+    }
+
+    private static ThreadFactory daemon(String name) {
+        return r -> {
+            Thread t = new Thread(r, name);
+            t.setDaemon(true);
+            return t;
+        };
+    }
+}

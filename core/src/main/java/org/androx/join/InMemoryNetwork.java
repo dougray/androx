@@ -4,18 +4,26 @@ import java.util.HashMap;
 import java.util.Map;
 
 /** A pretend network for tests and simulators: addresses map straight to endpoints. */
-public final class InMemoryNetwork {
+public final class InMemoryNetwork implements Network {
     private final Map<String, Endpoint> endpoints = new HashMap<>();
 
-    public synchronized void register(String address, Endpoint endpoint) {
+    @Override
+    public synchronized String register(String address, Endpoint endpoint) {
         if (endpoints.putIfAbsent(address, endpoint) != null) {
             throw new IllegalArgumentException("address already in use: " + address);
         }
+        return address;
     }
 
+    @Override
     public synchronized Endpoint connect(String address) {
         Endpoint e = endpoints.get(address);
         if (e == null) throw new IllegalArgumentException("nothing at address " + address);
         return e;
+    }
+
+    @Override
+    public synchronized void close() {
+        endpoints.clear();
     }
 }
