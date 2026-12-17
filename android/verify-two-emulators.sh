@@ -41,6 +41,8 @@ for m in re.finditer(r"<node [^>]*>", xml):
         print((int(b[0])+int(b[2]))//2,(int(b[1])+int(b[3]))//2); break
 ' "$2") || true
     if [ -n "${x:-}" ]; then "$ADB" -s "$1" shell input tap "$x" "$y"; return 0; fi
+    # Not on screen: scroll down a little, or back to the top, and look again.
+    if [ $((i % 2)) = 0 ]; then "$ADB" -s "$1" shell input swipe 540 1700 540 700 300; else "$ADB" -s "$1" shell input swipe 540 600 540 1800 300; fi
     sleep 1
   done
   fail "could not find '$2' on $1"
