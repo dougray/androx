@@ -16,8 +16,9 @@ fi
 until [ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 3; done
 
 "$ADB" -s "$SERIAL" install -r build/androx-debug.apk
+"$ADB" -s "$SERIAL" shell pm grant org.androx.app android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 "$ADB" -s "$SERIAL" logcat -c
 "$ADB" -s "$SERIAL" shell am start -n org.androx.app/.MainActivity >/dev/null
 sleep 4
-"$ADB" -s "$SERIAL" logcat -d -s androx-selftest:I
+"$ADB" -s "$SERIAL" logcat -d -s androx-selftest:I androx-node:I androx-node:E
 [ "${STOP:-0}" = 1 ] && "$ADB" -s "$SERIAL" emu kill >/dev/null || true
