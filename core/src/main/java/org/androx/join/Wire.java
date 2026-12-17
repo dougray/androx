@@ -38,7 +38,11 @@ final class Wire {
     }
 
     static byte[] message(String kind, String... fieldLines) {
-        StringBuilder sb = new StringBuilder(HEADER).append('\n').append(kind).append('\n');
+        return messageWith(HEADER, kind, fieldLines);
+    }
+
+    static byte[] messageWith(String header, String kind, String... fieldLines) {
+        StringBuilder sb = new StringBuilder(header).append('\n').append(kind).append('\n');
         for (String l : fieldLines) sb.append(l).append('\n');
         byte[] out = sb.toString().getBytes(StandardCharsets.UTF_8);
         if (out.length > MAX_MESSAGE) throw new IllegalArgumentException("message too large");
@@ -47,6 +51,10 @@ final class Wire {
 
     /** Validates the envelope and returns the field lines. Throws IllegalArgumentException on anything off. */
     static List<String> parse(byte[] msg, String kind, int fieldCount) {
+        return parseWith(HEADER, msg, kind, fieldCount);
+    }
+
+    static List<String> parseWith(String header, byte[] msg, String kind, int fieldCount) {
         if (msg == null) throw new IllegalArgumentException("no message");
         if (msg.length > MAX_MESSAGE) throw new IllegalArgumentException("message too large");
         String text;
@@ -62,7 +70,7 @@ final class Wire {
         String[] parts = text.split("\n", -1);
         // last element is the empty string after the final newline
         if (parts.length != fieldCount + 3) throw new IllegalArgumentException("wrong number of lines");
-        if (!parts[0].equals(HEADER)) throw new IllegalArgumentException("unsupported version");
+        if (!parts[0].equals(header)) throw new IllegalArgumentException("unsupported version");
         if (!parts[1].equals(kind)) throw new IllegalArgumentException("wrong message kind");
         return Arrays.asList(parts).subList(2, 2 + fieldCount);
     }

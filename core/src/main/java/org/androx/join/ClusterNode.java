@@ -1,0 +1,138 @@
+package org.androx.join;
+
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.androx.identity.NodeIdentity;
+import org.androx.node.Fields;
+import org.androx.node.NodeBackend;
+import org.androx.node.NodeStats;
+
+/**
+ * One member of an Androx cluster. Deny by default: it answers only the join
+ * handshake and signed messages from nodes it trusts.
+ */
+public final class ClusterNode {
+    private static final byte[] JOIN_PREFIX = (Wire.HEADER + "\nreq\n").getBytes(StandardCharsets.UTF_8);
+    private static final byte[] MSG_PREFIX = (SignedMessage.HEADER + "\nmsg\n").getBytes(StandardCharsets.UTF_8);
+    private static final String STATUS = "status";
+
+    private final String address;
+    private final NodeIdentity id;
+    private final NodeBackend backend;
+    private final InMemoryNetwork net;
+    private final SecureRandom rng = new SecureRandom();
+    private final PairingService pairing;
+    private final TrustedNodes trusted = new TrustedNodes();
+    private final AuditLog audit;
+    private final JoinResponder responder;
+    private final Map<String, Long> sent = new HashMap<>();
+    private final Map<String, Long> lastSeen = new HashMap<>();
+
+    public ClusterNode(String address, NodeIdentity id, NodeBackend backend, Clock clock, InMemoryNetwork net) {
+        Fields.requireToken(address, "address");
+        this.address = address;
+        this.id = id;
+        this.backend = backend;
+        this.net = net;
+        this.pairing = new PairingService(clock, Duration.ofMinutes(5), 5, rng);
+        this.audit = new AuditLog(clock);
+        this.responder = new JoinResponder(id, pairing, trusted, audit);
+        net.register(address, this::handle);
+    }
+
+    public String nodeId() {
+        return id.nodeId();
+    }
+
+    public AuditLog audit() {
+        return audit;
+    }
+
+    public List<Peer> peers() {
+        return trusted.peers();
+    }
+
+    public String issuePairingCode() {
+        return pairing.issue();
+    }
+
+    public void revoke(String nodeId) {
+        trusted.revoke(nodeId);
+        audit.record("peer.revoked", nodeId);
+    }
+
+    public synchronized void joinCluster(String peerAddress, String code) {
+        Peer p = Joiner.join(id, address, net.connect(peerAddress), peerAddress, code, rng);
+        trusted.trust(p);
+        audit.record("peer.joined", p.nodeId());
+    }
+
+    /** Asks a trusted peer for its stats with a signed request and verifies the signed reply. */
+    public synchronized NodeStats statusOf(String peerAddress) {
+        Peer peer = trusted.peers().stream().filter(p -> p.address().equals(peerAddress)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("not a trusted peer: " + peerAddress));
+        long counter = sent.merge(peer.nodeId(), 1L, Long::sum);
+        SignedMessage request = SignedMessage.sign(id, SignedMessage.REQUEST, peer.nodeId(), counter,
+                STATUS.getBytes(StandardCharsets.UTF_8));
+        byte[] replyBytes = net.connect(peerAddress).request(request.encode());
+        SignedMessage reply;
+        try {
+            reply = SignedMessage.decode(replyBytes);
+        } catch (IllegalArgumentException e) {
+            throw new JoinDeniedException("request denied");
+        }
+        if (!reply.senderNodeId().equals(peer.nodeId()) || !reply.recipientNodeId().equals(id.nodeId())
+                || reply.counter() != counter || !reply.verifies(peer.publicKey(), SignedMessage.RESPONSE)) {
+            throw new JoinDeniedException("reply not accepted");
+        }
+        String[] f = new String(reply.payload(), StandardCharsets.UTF_8).split("\\|", -1);
+        try {
+            return new NodeStats(Integer.parseInt(f[0]), Long.parseLong(f[1]), Integer.parseInt(f[2]));
+        } catch (RuntimeException e) {
+            throw new JoinDeniedException("reply not understood");
+        }
+    }
+
+    /** Entry point for every inbound message. Never throws. */
+    public byte[] handle(byte[] message) {
+        try {
+            if (message != null && startsWith(message, JOIN_PREFIX)) return responder.handle(message);
+            if (message != null && startsWith(message, MSG_PREFIX)) return handleSigned(message);
+            return deny("unrecognised message");
+        } catch (RuntimeException e) {
+            return deny("invalid message");
+        }
+    }
+
+    private synchronized byte[] handleSigned(byte[] message) {
+        SignedMessage m = SignedMessage.decode(message);
+        Optional<Peer> sender = trusted.find(m.senderNodeId());
+        if (sender.isEmpty()) return deny("unknown or revoked sender");
+        if (!m.recipientNodeId().equals(id.nodeId())) return deny("message for another node");
+        if (!m.verifies(sender.get().publicKey(), SignedMessage.REQUEST)) return deny("bad signature");
+        if (m.counter() <= lastSeen.getOrDefault(m.senderNodeId(), 0L)) return deny("old counter");
+        if (!new String(m.payload(), StandardCharsets.UTF_8).equals(STATUS)) return deny("unknown request");
+        lastSeen.put(m.senderNodeId(), m.counter());
+        NodeStats s = backend.stats();
+        byte[] payload = (s.cpuPercent() + "|" + s.memFreeBytes() + "|" + s.batteryPercent())
+                .getBytes(StandardCharsets.UTF_8);
+        return SignedMessage.sign(id, SignedMessage.RESPONSE, m.senderNodeId(), m.counter(), payload).encode();
+    }
+
+    private byte[] deny(String reason) {
+        audit.record("msg.denied", reason);
+        return JoinResponder.DENIED.clone();
+    }
+
+    private static boolean startsWith(byte[] a, byte[] prefix) {
+        if (a.length < prefix.length) return false;
+        for (int i = 0; i < prefix.length; i++) if (a[i] != prefix[i]) return false;
+        return true;
+    }
+}
