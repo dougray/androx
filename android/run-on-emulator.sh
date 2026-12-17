@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 dugcanlift
 # Install and launch the debug APK on an EMULATOR only (never a physical phone), then print the self-test result.
 # Usage: android/run-on-emulator.sh <avd-name> [port]     (set STOP=1 to shut the emulator down afterwards)
 set -euo pipefail

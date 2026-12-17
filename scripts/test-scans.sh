@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 dugcanlift
 # Tests for the home-grown scans: dirty repos must fail, a clean repo must pass.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

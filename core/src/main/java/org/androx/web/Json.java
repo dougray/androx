@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 dugcanlift
 package org.androx.web;
 
 /** Just enough JSON output for the API. Strings are escaped so they can never break out of a script or markup. */

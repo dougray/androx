@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 dugcanlift
 # Exit 1 on emails, public IPv4/IPv6 addresses, MAC addresses and tailnet names; exit 2 if the scan could not run.
 # Allowed exact matches: 127.0.0.1, 0.0.0.0, 10.0.2.2 (the Android emulator's alias for the host), noreply@anthropic.com, anything@example.invalid.
 # Usage: scan-identifiers.sh [repo-dir]

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 dugcanlift
 # Build android/build/androx-debug.apk with plain Android SDK tools: aapt2, javac, d8, zip, zipalign, apksigner.
 # No Gradle. The debug signing key is generated once in ~/.androx and never committed.
 set -euo pipefail

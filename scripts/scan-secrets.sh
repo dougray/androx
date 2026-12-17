@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 dugcanlift
 # Exit 1 (file:line only, never the secret) if files look like they hold secrets; exit 2 if the scan could not run.
 # Usage: scan-secrets.sh [repo-dir]
 set -uo pipefail

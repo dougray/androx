@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 dugcanlift
 # Pairs two EMULATORS end to end and prints PAIRED plus the peer's status line, or a clear failure.
 # Never touches a physical phone: both serials are emulator-<port>.
 # Usage: android/verify-two-emulators.sh <avd-a> <avd-b> [port-a] [port-b]     (STOP=1 shuts both down afterwards)

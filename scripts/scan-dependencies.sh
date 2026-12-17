@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 dugcanlift
 # Exit 1 if the repo pulls in third-party dependencies (dugcanlift's no-dependency rule): package/build manifests,
 # vendored or binary libraries, git submodules, and any CI action not provided by GitHub.
 # Exit 2 if the scan could not run.

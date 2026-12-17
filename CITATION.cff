@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use Androx or its ideas, please cite it as below."
+title: "Androx"
+type: software
+abstract: "A free, open-source, security-first cluster manager that turns old Android phones into nodes of a small, portable home lab."
+authors:
+  - alias: "dugcanlift"
+license: AGPL-3.0-only
+date-released: 2026-12-17

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 dugcanlift
 # Shared helpers for the scan-*.sh scripts. Source this; do not run it.
 # Exit codes used by the scans: 0 clean, 1 findings, 2 the scan could not run.
 
