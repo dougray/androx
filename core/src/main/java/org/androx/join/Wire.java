@@ -15,6 +15,7 @@ import java.util.List;
 final class Wire {
     static final int MAX_MESSAGE = 4096;
     static final int MAX_FIELD = 256;
+    static final int MAX_PAYLOAD_FIELD = 3072;
     static final String HEADER = "androx-join v1";
 
     private Wire() {}
@@ -76,13 +77,21 @@ final class Wire {
     }
 
     static String b64(byte[] value) {
-        if (value == null || value.length > MAX_FIELD) throw new IllegalArgumentException("field too large");
+        return b64(value, MAX_FIELD);
+    }
+
+    static String b64(byte[] value, int max) {
+        if (value == null || value.length > max) throw new IllegalArgumentException("field too large");
         return Base64.getEncoder().encodeToString(value);
     }
 
     static byte[] unb64(String line) {
+        return unb64(line, MAX_FIELD);
+    }
+
+    static byte[] unb64(String line, int max) {
         byte[] v = Base64.getDecoder().decode(line);
-        if (v.length > MAX_FIELD) throw new IllegalArgumentException("field too large");
+        if (v.length > max) throw new IllegalArgumentException("field too large");
         return v;
     }
 }
