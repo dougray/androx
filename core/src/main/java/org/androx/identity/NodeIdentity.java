@@ -48,8 +48,13 @@ public final class NodeIdentity {
     }
 
     public String nodeId() {
+        return nodeIdOf(publicKeyBytes);
+    }
+
+    /** The node id for any public key: lowercase hex SHA-256 of its encoded form. */
+    public static String nodeIdOf(byte[] publicKey) {
         try {
-            byte[] h = MessageDigest.getInstance("SHA-256").digest(publicKeyBytes);
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(publicKey);
             StringBuilder sb = new StringBuilder(64);
             for (byte b : h) sb.append(String.format("%02x", b));
             return sb.toString();
