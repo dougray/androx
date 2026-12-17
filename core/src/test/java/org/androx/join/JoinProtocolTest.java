@@ -160,4 +160,24 @@ public class JoinProtocolTest {
             Check.isTrue(!e.detail().contains(code) && !e.detail().contains("WRONGCODE1"), "code leaked in audit");
         }
     }
+
+    public void exhaustionThroughProtocolWithFreshKeysIsAuditedAndKillsCode() {
+        Rig r = new Rig();
+        String code = r.pairing.issue();
+        for (int i = 0; i < 5; i++) {
+            Check.throwsA(JoinDeniedException.class, () -> join(r, NodeIdentity.generate(), "x.local", "JUNKCODE12"));
+        }
+        Check.throwsA(JoinDeniedException.class, () -> join(r, NodeIdentity.generate(), "c.local", code));
+        boolean sawExhausted = r.audit.events().stream().anyMatch(e -> e.kind().equals("pairing.exhausted"));
+        Check.isTrue(sawExhausted, "exhaustion not audited");
+    }
+
+    public void rejoinWithDifferentAddressIsAudited() {
+        Rig r = new Rig();
+        NodeIdentity joiner = NodeIdentity.generate();
+        join(r, joiner, "b.local", r.pairing.issue());
+        join(r, joiner, "b2.local", r.pairing.issue());
+        boolean sawChange = r.audit.events().stream().anyMatch(e -> e.kind().equals("peer.address.changed"));
+        Check.isTrue(sawChange, "address change not audited");
+    }
 }

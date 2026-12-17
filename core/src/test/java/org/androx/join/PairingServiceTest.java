@@ -58,4 +58,42 @@ public class PairingServiceTest {
         String code = s.issue();
         Check.isTrue(s.redeem(c -> c.equals(code)), "fresh code should still work");
     }
+
+    public void staleFailuresDoNotCarryToANewCodeAfterExpiry() {
+        PairingService s = svc(5);
+        s.issue();
+        for (int i = 0; i < 4; i++) Check.isTrue(!s.redeem(c -> false), "wrong guess accepted");
+        clock.advance(TTL);
+        String b = s.issue();
+        Check.isTrue(!s.redeem(c -> false), "wrong guess accepted");
+        Check.isTrue(s.redeem(c -> c.equals(b)), "new code was killed by old failures");
+    }
+
+    public void newCodeGetsFreshAttempts() {
+        PairingService s = svc(3);
+        s.issue();
+        s.redeem(c -> false);
+        s.redeem(c -> false);
+        String b = s.issue();
+        s.redeem(c -> false);
+        s.redeem(c -> false);
+        Check.isTrue(s.redeem(c -> c.equals(b)), "fresh code did not get fresh attempts");
+    }
+
+    public void cancelAllKillsActiveCodes() {
+        PairingService s = svc(5);
+        String a = s.issue();
+        s.cancelAll();
+        Check.equal(0, s.activeCount());
+        Check.isTrue(!s.redeem(c -> c.equals(a)), "cancelled code worked");
+    }
+
+    public void exhaustionsCounterCountsWipes() {
+        PairingService s = svc(2);
+        Check.equal(0, s.exhaustions());
+        s.issue();
+        s.redeem(c -> false);
+        s.redeem(c -> false);
+        Check.equal(1, s.exhaustions());
+    }
 }

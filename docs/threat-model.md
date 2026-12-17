@@ -26,7 +26,7 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 ## Built in milestone 2A (pure-Java core, in-memory network only)
 
 - One-time pairing codes (10 characters, 50 bits, short expiry, wiped after too many failed attempts). The code is never sent: both sides prove they know it with HMAC-SHA256 bound to their key and a nonce, so pairing is mutual.
-- Each side also signs with its Ed25519 identity; the responder checks the signature before it touches the pairing code, so forged requests cannot burn attempts.
+- Each side also signs with its Ed25519 identity; the responder checks the signature before it touches the pairing code, so a request with a broken signature cannot burn attempts. Keys are free to generate, though, so a stranger with fresh keys *can* burn attempts: the limit is set high (1000) because guessing a 50-bit code online is not the threat, and per-source limits arrive with real transport. When the codes are wiped this way an audit event `pairing.exhausted` is recorded.
 - Replayed join requests are refused; a revoked node id cannot rejoin even with a fresh code until an admin clears it.
 - Every message after pairing is signed, addressed to one recipient and carries a per-sender counter: unknown, revoked, mis-addressed, tampered and replayed messages get a generic denial and an audit entry.
 - An append-only audit log records joins, denials, and revocations without recording codes or proofs.
@@ -41,11 +41,12 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 
 ## Residual risks and unknowns until real hardware
 
-- Offline guessing: someone who records a pairing exchange can try all 50-bit codes offline. The code expires in minutes and a real password-authenticated key exchange would need crypto we would have to write ourselves, so we accept this for now. Revisit before release.
+- Offline guessing by a fake responder: the realistic attack is an active one. A fake node (for example one advertised through local discovery) collects the joiner's proof, answers "denied" so the real code stays live, brute-forces the 50-bit code offline, then pairs with the real cluster as itself. Mitigations so far: a 2-minute code lifetime and `cancelPairingCodes()`, which the user should use after any failed join they do not understand. Planned before the Android app ships: show the responder's node-id fingerprint to the person for confirmation, and consider a password-authenticated key exchange if we are willing to write that crypto ourselves.
 - Trust list is not yet copied to third nodes: a node trusts only the nodes it paired with directly. Replication and quorum are milestone 3.
 - The in-memory network proves logic, not transport security: encryption of node traffic on real sockets (and a VPN) is still planned.
 - Messages after pairing are signed but not encrypted yet.
-- The audit log lives in memory only; persistence and tamper evidence are planned.
+- The audit log lives in memory only and keeps the newest 10,000 events (older ones are dropped and counted) so spam cannot exhaust memory; persistence, coalescing repeated denials and tamper evidence are planned.
+- Peers are identified by node id; the address a joiner gives is only a routing hint. It is restricted to host/port characters, and a join claiming an address another trusted peer already uses is refused. Nothing yet proves a peer actually controls its address.
 
 - How AVF's Linux VM exposes control and how strong its isolation is on each phone.
 - Behaviour on GrapheneOS versus stock Android, including network and sensor toggles.

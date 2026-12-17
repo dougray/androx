@@ -38,10 +38,10 @@ public class ClusterNodeTest {
         paired(a, b, "a.local");
         Check.equal(b.nodeId(), a.peers().get(0).nodeId());
         Check.equal(a.nodeId(), b.peers().get(0).nodeId());
-        NodeStats seenFromB = b.statusOf("a.local");
+        NodeStats seenFromB = b.statusOf(a.nodeId());
         Check.equal(33, seenFromB.cpuPercent());
         Check.equal(4 * GB, seenFromB.memFreeBytes());
-        Check.equal(44, a.statusOf("b.local").cpuPercent());
+        Check.equal(44, a.statusOf(b.nodeId()).cpuPercent());
     }
 
     public void unpairedNodeStatusRequestDenied() {
@@ -55,10 +55,10 @@ public class ClusterNodeTest {
     public void revokedNodeStatusRequestDeniedAfterRevoke() {
         ClusterNode a = node("a.local", NodeIdentity.generate(), 33);
         ClusterNode b = paired(a, node("b.local", NodeIdentity.generate(), 44), "a.local");
-        Check.equal(33, b.statusOf("a.local").cpuPercent());
+        Check.equal(33, b.statusOf(a.nodeId()).cpuPercent());
         a.revoke(b.nodeId());
         Check.equal(0, a.peers().size());
-        Check.throwsA(JoinDeniedException.class, () -> b.statusOf("a.local"));
+        Check.throwsA(JoinDeniedException.class, () -> b.statusOf(a.nodeId()));
     }
 
     public void replayedSignedMessageWithOldCounterDenied() {
@@ -118,12 +118,73 @@ public class ClusterNodeTest {
 
     public void fiftyNodesEachPairWithHubAndHubSeesFiftyPeers() {
         ClusterNode hub = node("hub.local", NodeIdentity.generate(), 10);
+        ClusterNode first = null;
         ClusterNode last = null;
         for (int i = 0; i < 50; i++) {
             last = paired(hub, node("n" + i + ".local", NodeIdentity.generate(), 20 + i), "hub.local");
+            if (first == null) first = last;
         }
         Check.equal(50, hub.peers().size());
-        Check.equal(10, last.statusOf("hub.local").cpuPercent());
-        Check.equal(69, hub.statusOf("n49.local").cpuPercent());
+        Check.equal(10, last.statusOf(hub.nodeId()).cpuPercent());
+        Check.equal(69, hub.statusOf(last.nodeId()).cpuPercent());
+        Check.equal(20, hub.statusOf(first.nodeId()).cpuPercent());
+    }
+
+    public void mutualStatusRequestsDoNotDeadlock() throws Exception {
+        ClusterNode a = node("a.local", NodeIdentity.generate(), 33);
+        ClusterNode b = paired(a, node("b.local", NodeIdentity.generate(), 44), "a.local");
+        java.util.concurrent.atomic.AtomicInteger errors = new java.util.concurrent.atomic.AtomicInteger();
+        Thread t1 = new Thread(() -> loop(() -> a.statusOf(b.nodeId()), errors));
+        Thread t2 = new Thread(() -> loop(() -> b.statusOf(a.nodeId()), errors));
+        t1.setDaemon(true);
+        t2.setDaemon(true);
+        t1.start();
+        t2.start();
+        t1.join(5000);
+        t2.join(5000);
+        Check.isTrue(!t1.isAlive() && !t2.isAlive(), "nodes deadlocked asking each other for status");
+        Check.equal(0, errors.get());
+    }
+
+    private static void loop(Runnable r, java.util.concurrent.atomic.AtomicInteger errors) {
+        try {
+            for (int i = 0; i < 2000; i++) r.run();
+        } catch (RuntimeException e) {
+            errors.incrementAndGet();
+        }
+    }
+
+    public void joinClaimingAnotherPeersAddressDenied() {
+        ClusterNode hub = node("hub.local", NodeIdentity.generate(), 10);
+        ClusterNode b = paired(hub, node("b.local", NodeIdentity.generate(), 44), "hub.local");
+        String code = hub.issuePairingCode();
+        Check.throwsA(JoinDeniedException.class, () -> Joiner.join(NodeIdentity.generate(), "b.local",
+                net.connect("hub.local"), "hub.local", code, new java.security.SecureRandom()));
+        Check.equal(1, hub.peers().size());
+        Check.equal(44, hub.statusOf(b.nodeId()).cpuPercent());
+    }
+
+    public void strangersCannotWipePairingCodesWithJunkJoins() {
+        ClusterNode hub = node("hub.local", NodeIdentity.generate(), 10);
+        String code = hub.issuePairingCode();
+        for (int i = 0; i < 50; i++) {
+            try {
+                Joiner.join(NodeIdentity.generate(), "x.local", net.connect("hub.local"), "hub.local",
+                        "JUNKCODE12", new java.security.SecureRandom());
+            } catch (JoinDeniedException expected) {
+                // junk is meant to be denied
+            }
+        }
+        node("good.local", NodeIdentity.generate(), 5).joinCluster("hub.local", code);
+        Check.equal(1, hub.peers().size());
+    }
+
+    public void cancelPairingCodesKillsLiveCodes() {
+        ClusterNode hub = node("hub.local", NodeIdentity.generate(), 10);
+        String code = hub.issuePairingCode();
+        hub.cancelPairingCodes();
+        ClusterNode late = node("late.local", NodeIdentity.generate(), 5);
+        Check.throwsA(JoinDeniedException.class, () -> late.joinCluster("hub.local", code));
+        Check.equal("pairing.cancelled", hub.audit().events().get(hub.audit().events().size() - 2).kind());
     }
 }

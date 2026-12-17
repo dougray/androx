@@ -29,4 +29,13 @@ public class AuditLogTest {
         Check.throwsIllegalArgument(() -> log.record("k\r", "d"));
         Check.equal(0, log.events().size());
     }
+
+    public void capDropsOldestAndCountsDropped() {
+        AuditLog log = new AuditLog(new MutableClock(Instant.EPOCH), 5);
+        for (int i = 1; i <= 8; i++) log.record("k", "event " + i);
+        Check.equal(5, log.events().size());
+        Check.equal("event 4", log.events().get(0).detail());
+        Check.equal("event 8", log.events().get(4).detail());
+        Check.equal(3L, log.dropped());
+    }
 }

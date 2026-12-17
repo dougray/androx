@@ -96,4 +96,16 @@ public class JoinMessagesTest {
         Check.throwsIllegalArgument(() -> new JoinRequest(KEY, NONCE, "has space", new byte[1], new byte[1]));
         Check.throwsIllegalArgument(() -> new JoinRequest(KEY, NONCE, "", new byte[1], new byte[1]));
     }
+
+    public void addressWithMarkupOrControlCharactersRejected() {
+        for (String bad : new String[] {"<script>x</script>", "a\u001bb", "a\u202eb", "a\u0085b", "a b", "a/b", "a;b"}) {
+            Check.throwsIllegalArgument(() -> new JoinRequest(KEY, NONCE, bad, new byte[1], new byte[1]));
+        }
+    }
+
+    public void ordinaryHostAndPortAddressesAccepted() {
+        for (String ok : new String[] {"a.local", "192-168-1-5:8443", "[fe80--1]:8443", "node_1.example"}) {
+            new JoinRequest(KEY, NONCE, ok, new byte[1], new byte[1]);
+        }
+    }
 }
