@@ -30,6 +30,23 @@ jobs:
       - run: scripts/scan-identifiers.sh
       - run: scripts/scan-dependencies.sh
 
+  android-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the runner's JDK 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Make sure the Android platform and build tools are present (the SDK's own sdkmanager)
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ ! -d "$SDK/platforms/android-36" ] || [ -z "$(ls -d "$SDK"/build-tools/* 2>/dev/null)" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          fi
+      - run: ./test.sh
+      - run: android/build.sh
+
   codeql:
     runs-on: ubuntu-latest
     permissions:

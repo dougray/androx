@@ -16,8 +16,11 @@ Pillars: security, portability, scalability. See `docs/superpowers/specs/`.
 ## CI and what "green" means
 
 Workflow `.github/workflows/ci.yml` (GitHub Actions, public repo) runs
-`test`, `scans` (home-grown secrets, identifier and dependency scans) and
-`codeql`. A change may merge only when all three pass. Run the scans locally
+`test`, `scans` (home-grown secrets, identifier and dependency scans),
+`android-build` (builds the APK with the SDK's own tools) and `codeql`. A change
+may merge only when all four pass. **These jobs have never run on GitHub yet**:
+the repo has not been pushed, so "green" so far means the same steps pass
+locally. Run the scans locally
 with `scripts/scan-*.sh` and `scripts/test-scans.sh`.
 
 ## How pairing works
@@ -33,5 +36,16 @@ A new node joins a cluster only when someone approves it with a one-time code.
    removed (revoked) nodes, or replays of old messages are refused, and every
    decision is written to an audit log.
 
-Right now this runs between simulated nodes in memory. Android discovery and
-real network transport come next.
+5. The new node shows the other node's short fingerprint and asks "does this
+   match the other phone?". Nothing is trusted on the new node's side until a
+   person confirms.
+
+This runs over real TCP between Android nodes (signed, not yet encrypted).
+
+## Build and try the Android app
+
+    android/build.sh                                   # builds android/build/androx-debug.apk
+    android/run-on-emulator.sh <avd-name>              # installs on one emulator only
+    android/verify-two-emulators.sh <avd-a> <avd-b>    # pairs two emulators, prints PAIRED
+
+The scripts only ever target emulators, never a physical phone.

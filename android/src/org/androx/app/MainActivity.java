@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
     private boolean stoppedByUser;
     private String selfTest = "running";
     private String pairingCode;
+    private String lastSignature = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -131,52 +132,75 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private static String signature(View v) {
+        StringBuilder sb = new StringBuilder();
+        if (v instanceof TextView t) sb.append(t.getText()).append('|');
+        if (v instanceof LinearLayout g) {
+            for (int i = 0; i < g.getChildCount(); i++) sb.append(signature(g.getChildAt(i)));
+        }
+        return sb.toString();
+    }
+
     private final Runnable refresh = new Runnable() {
         @Override
         public void run() {
             ClusterNode node = NodeService.node();
-            dynamic.removeAllViews();
+            LinearLayout out = new LinearLayout(MainActivity.this);
+            out.setOrientation(LinearLayout.VERTICAL);
             toggle.setText(stoppedByUser ? "Start node" : "Stop node");
-            dynamic.addView(label("Androx node"));
+            out.addView(label("Androx node"));
             if (node == null) {
-                dynamic.addView(label(stoppedByUser ? "Stopped" : "Starting..."));
+                out.addView(label(stoppedByUser ? "Stopped" : "Starting..."));
             } else {
                 if (discovery == null) {
                     discovery = new Discovery(MainActivity.this);
                     discovery.start(Integer.parseInt(node.address().substring(node.address().lastIndexOf(':') + 1)));
                 }
-                dynamic.addView(label("Fingerprint: " + node.fingerprint() + "\nAddress: " + node.address()));
+                out.addView(label("Fingerprint: " + node.fingerprint() + "\nAddress: " + node.address()));
                 if (pairingCode == null) {
-                    dynamic.addView(button("Show pairing code", v -> pairingCode = node.issuePairingCode()));
+                    out.addView(button("Show pairing code", v -> {
+                        pairingCode = node.issuePairingCode();
+                        // Only in a debuggable build, so the two-emulator check can read the code. Never in a release build.
+                        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                            Log.i("androx-pairing-debug", pairingCode);
+                        }
+                    }));
                 } else {
-                    dynamic.addView(label("Pairing code: " + pairingCode
+                    out.addView(label("Pairing code: " + pairingCode
                             + "\nThis phone's fingerprint: " + node.fingerprint()
                             + "\nThe other phone must show this same fingerprint after it enters the code."));
-                    dynamic.addView(button("Cancel pairing codes", v -> { node.cancelPairingCodes(); pairingCode = null; }));
+                    out.addView(button("Cancel pairing codes", v -> { node.cancelPairingCodes(); pairingCode = null; }));
                 }
-                dynamic.addView(label("Nearby nodes"));
+                out.addView(label("Nearby nodes"));
                 int shown = 0;
                 for (Discovery.Found f : discovery.found()) {
                     if (f.self()) continue;
                     shown++;
-                    dynamic.addView(button("Pair with " + f.address(), v -> startPair(f.address())));
+                    out.addView(button("Pair with " + f.address(), v -> startPair(f.address())));
                 }
-                if (shown == 0) dynamic.addView(label("None found"));
-                dynamic.addView(label("Trusted nodes"));
-                if (node.peers().isEmpty()) dynamic.addView(label("None yet"));
+                if (shown == 0) out.addView(label("None found"));
+                out.addView(label("Trusted nodes"));
+                if (node.peers().isEmpty()) out.addView(label("None yet"));
                 for (Peer p : node.peers()) {
                     String st = statusByNodeId.getOrDefault(p.nodeId(), "status unknown");
-                    dynamic.addView(label(org.androx.join.Fingerprint.of(p.nodeId()) + "\n" + p.address() + "\n" + st));
+                    out.addView(label(org.androx.join.Fingerprint.of(p.nodeId()) + "\n" + p.address() + "\n" + st));
                     LinearLayout row = new LinearLayout(MainActivity.this);
                     row.addView(button("Refresh", v -> refreshStatus(node, p)));
                     row.addView(button("Revoke", v -> {
                         node.revoke(p.nodeId());
                         statusByNodeId.remove(p.nodeId());
                     }));
-                    dynamic.addView(row);
+                    out.addView(row);
                 }
             }
-            dynamic.addView(label("Self-test: " + selfTest));
+            out.addView(label("Self-test: " + selfTest));
+            // Replace the views only when what they show has changed, so a tap is never lost to a rebuild.
+            String sig = signature(out);
+            if (!sig.equals(lastSignature)) {
+                lastSignature = sig;
+                dynamic.removeAllViews();
+                dynamic.addView(out);
+            }
             handler.postDelayed(this, 2000);
         }
     };

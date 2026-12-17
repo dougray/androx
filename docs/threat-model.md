@@ -1,4 +1,4 @@
-# Androx threat model, v1
+# Androx threat model, v3
 
 Status: v2, updated for milestone 2A (pairing and join protocol, simulated network).
 Update at every milestone. Controls marked "planned" do not exist yet.
@@ -23,6 +23,16 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 | Tampered update or build | Ships a bad node agent | Signed releases; updates verified before install; CI scans (secrets, identifiers, dependencies, CodeQL) |
 | Malformed or hostile input | Crashes a node or corrupts state | Strict parsing: key files and cluster state are rejected whole, never partially loaded (built and tested) |
 
+## Built in milestone 2B (real TCP, Android app)
+
+- Transport: length-prefixed frames (max 4096 bytes) over TCP with a connection cap, per-read timeout and an overall deadline. Messages are **signed but not encrypted**: an eavesdropper on the same network can read statuses and see who talks to whom; they cannot forge or replay them.
+- Fingerprint confirmation is built: the joiner trusts a responder only after a person compares the fingerprints. This closes the fake-responder attack below as long as the person actually compares them. A distracted tap on Confirm still defeats it.
+- Identity key storage: on Android the key is generated inside the hardware-backed Keystore and cannot be read by the app or copied off the phone; JVM and headless nodes use an owner-only key file that refuses corruption instead of regenerating.
+- Foreground service exposure: the node listens on one TCP port, bound to the Wi-Fi/Ethernet private address only (never cellular, never a wildcard). Anything on that LAN can open connections and try pairing codes; the attempt limit, 2-minute code life and generic denials are the defence. The service runs only while the app's node is started and the user can stop it from the app.
+- Discovery: the mDNS advertisement carries only a random service name and the port, never a node id or fingerprint. Anyone on the LAN can see that an Androx node exists.
+- Debug-only: debuggable builds log the pairing code (tag `androx-pairing-debug`) so the two-emulator check can read it. A release build never logs it. Do not ship a debuggable build.
+- The app does not back itself up (`allowBackup=false`).
+
 ## Built in milestone 2A (pure-Java core, in-memory network only)
 
 - One-time pairing codes (10 characters, 50 bits, short expiry, wiped after too many failed attempts). The code is never sent: both sides prove they know it with HMAC-SHA256 bound to their key and a nonce, so pairing is mutual.
@@ -41,9 +51,9 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 
 ## Residual risks and unknowns until real hardware
 
-- Offline guessing by a fake responder: the realistic attack is an active one. A fake node (for example one advertised through local discovery) collects the joiner's proof, answers "denied" so the real code stays live, brute-forces the 50-bit code offline, then pairs with the real cluster as itself. Mitigations so far: a 2-minute code lifetime and `cancelPairingCodes()`, which the user should use after any failed join they do not understand. Planned before the Android app ships: show the responder's node-id fingerprint to the person for confirmation, and consider a password-authenticated key exchange if we are willing to write that crypto ourselves.
+- Offline guessing by a fake responder: the realistic attack is an active one. A fake node (for example one advertised through local discovery) collects the joiner's proof, answers "denied" so the real code stays live, brute-forces the 50-bit code offline, then pairs with the real cluster as itself. Mitigations so far: a 2-minute code lifetime and `cancelPairingCodes()`, which the user should use after any failed join they do not understand. Fingerprint confirmation now exists (milestone 2B). Still to consider: a password-authenticated key exchange if we are willing to write that crypto ourselves.
 - Trust list is not yet copied to third nodes: a node trusts only the nodes it paired with directly. Replication and quorum are milestone 3.
-- The in-memory network proves logic, not transport security: encryption of node traffic on real sockets (and a VPN) is still planned.
+- Encryption of node traffic on real sockets (and a VPN) is still planned; see milestone 2B above.
 - Messages after pairing are signed but not encrypted yet.
 - The audit log lives in memory only and keeps the newest 10,000 events (older ones are dropped and counted) so spam cannot exhaust memory; persistence, coalescing repeated denials and tamper evidence are planned.
 - Peers are identified by node id; the address a joiner gives is only a routing hint. It is restricted to host/port characters, and a join claiming an address another trusted peer already uses is refused. Nothing yet proves a peer actually controls its address.

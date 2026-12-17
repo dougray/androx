@@ -61,6 +61,7 @@ public class PairActivity extends Activity {
                     PendingPeer p = node.joinPending(address, c);
                     runOnUiThread(() -> showConfirm(node, p));
                 } catch (RuntimeException e) {
+                    android.util.Log.w("androx-pair", "pairing failed: " + e);
                     runOnUiThread(() -> showResult("Pairing failed. Check the code and try again."));
                 }
             }).start();

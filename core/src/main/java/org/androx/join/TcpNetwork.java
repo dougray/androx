@@ -64,7 +64,7 @@ public final class TcpNetwork implements Network {
                     deadline.cancel(false);
                 }
             } catch (IOException e) {
-                throw new IllegalStateException("cannot reach " + address, e);
+                throw new IllegalStateException("cannot reach " + address + ": " + e, e);
             }
         };
     }
