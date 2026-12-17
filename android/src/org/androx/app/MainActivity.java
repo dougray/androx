@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
     private EditText manual;
     private Discovery discovery;
     private boolean stoppedByUser;
+    private android.content.SharedPreferences prefs;
     private String selfTest = "running";
     private String pairingCode;
     private String lastSignature = "";
@@ -35,6 +36,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences("androx", MODE_PRIVATE);
+        stoppedByUser = prefs.getBoolean("stopped", false);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(0xFFFFFFFF);
         LinearLayout root = new LinearLayout(this);
@@ -60,9 +63,11 @@ public class MainActivity extends Activity {
         toggle = button("Stop node", v -> {
             if (stoppedByUser) {
                 stoppedByUser = false;
+                prefs.edit().putBoolean("stopped", false).apply();
                 startForegroundService(new Intent(this, NodeService.class));
             } else {
                 stoppedByUser = true;
+                prefs.edit().putBoolean("stopped", true).apply();
                 pairingCode = null;
                 stopDiscovery();
                 stopService(new Intent(this, NodeService.class));
@@ -73,7 +78,7 @@ public class MainActivity extends Activity {
 
         selfTest = SelfTest.run();
         Log.i("androx-selftest", selfTest);
-        startForegroundService(new Intent(this, NodeService.class));
+        if (!stoppedByUser) startForegroundService(new Intent(this, NodeService.class));
     }
 
     private TextView label(String s) {

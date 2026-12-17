@@ -76,10 +76,19 @@ public class PairActivity extends Activity {
                 + "\n\nOnly confirm if it is identical to what the other phone shows for itself."));
         Button yes = new Button(this);
         yes.setText("Confirm - it matches");
-        yes.setOnClickListener(v -> { node.confirm(p); pending = null; showResult("Paired."); });
+        yes.setOnClickListener(v -> {
+            try {
+                node.confirm(p);
+                pending = null;
+                showResult("Paired.");
+            } catch (IllegalStateException e) {
+                pending = null;
+                showResult("This node was revoked on this phone earlier, so it cannot be trusted again.");
+            }
+        });
         Button no = new Button(this);
         no.setText("Decline - it differs");
-        no.setOnClickListener(v -> { node.decline(p); pending = null; showResult("Declined. Nothing was trusted."); });
+        no.setOnClickListener(v -> { node.decline(p); pending = null; showResult("Declined. This phone did not trust the other one. If it already trusts this phone, ask its owner to revoke this phone there."); });
         root.addView(yes);
         root.addView(no);
     }
