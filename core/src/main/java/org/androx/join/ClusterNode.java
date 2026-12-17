@@ -29,7 +29,7 @@ public final class ClusterNode {
     private final String address;
     private final NodeIdentity id;
     private final NodeBackend backend;
-    private final InMemoryNetwork net;
+    private final Network net;
     private final SecureRandom rng = new SecureRandom();
     private final PairingService pairing;
     private final TrustedNodes trusted = new TrustedNodes();
@@ -38,16 +38,20 @@ public final class ClusterNode {
     private final Map<String, Long> sent = new ConcurrentHashMap<>();
     private final Map<String, Long> lastSeen = new ConcurrentHashMap<>();
 
-    public ClusterNode(String address, NodeIdentity id, NodeBackend backend, Clock clock, InMemoryNetwork net) {
+    public ClusterNode(String address, NodeIdentity id, NodeBackend backend, Clock clock, Network net) {
         Fields.requireToken(address, "address");
-        this.address = address;
         this.id = id;
         this.backend = backend;
         this.net = net;
         this.pairing = new PairingService(clock, PAIRING_TTL, MAX_PAIRING_ATTEMPTS, rng);
         this.audit = new AuditLog(clock);
         this.responder = new JoinResponder(id, pairing, trusted, audit);
-        net.register(address, this::handle);
+        this.address = net.register(address, this::handle);
+    }
+
+    /** The address this node is actually reachable at. */
+    public String address() {
+        return address;
     }
 
     public String nodeId() {
