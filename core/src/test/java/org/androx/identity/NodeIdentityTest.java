@@ -89,4 +89,9 @@ public class NodeIdentityTest {
             Check.equal(1L, s.count());
         }
     }
+
+    public void nodeIdOfMatchesNodeId() {
+        NodeIdentity n = NodeIdentity.generate();
+        Check.equal(n.nodeId(), NodeIdentity.nodeIdOf(n.publicKey()));
+    }
 }
