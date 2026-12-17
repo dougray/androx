@@ -21,14 +21,17 @@ import java.util.Base64;
 import java.util.List;
 
 /**
- * A node's cryptographic identity: an Ed25519 key pair from the platform
- * provider. The node id is the SHA-256 of the public key, so it cannot be
+ * A node's cryptographic identity: an ECDSA P-256 key pair from the platform
+ * provider (the one signature scheme both the JDK and Android's hardware-backed
+ * Keystore offer; Android has no software Ed25519). The node id is the SHA-256 of the public key, so it cannot be
  * claimed without the private key. On Android the private key will live in
  * the Keystore; the file form here is for the JVM core and tests.
  */
 public final class NodeIdentity {
     private static final String HEADER = "androx-identity v1";
-    private static final String ALG = "Ed25519";
+    private static final String ALG = "EC";
+    private static final String SIG_ALG = "SHA256withECDSA";
+    private static final String CURVE = "secp256r1";
 
     private final PrivateKey privateKey;
     private final byte[] publicKeyBytes;
@@ -40,11 +43,21 @@ public final class NodeIdentity {
 
     public static NodeIdentity generate() {
         try {
-            KeyPair kp = KeyPairGenerator.getInstance(ALG).generateKeyPair();
+            KeyPairGenerator gen = KeyPairGenerator.getInstance(ALG);
+            gen.initialize(new java.security.spec.ECGenParameterSpec(CURVE));
+            KeyPair kp = gen.generateKeyPair();
             return new NodeIdentity(kp.getPrivate(), kp.getPublic().getEncoded());
         } catch (GeneralSecurityException e) {
-            throw new IllegalStateException("Ed25519 unavailable", e);
+            throw new IllegalStateException("ECDSA P-256 unavailable", e);
         }
+    }
+
+    /**
+     * An identity whose private key may be non-exportable (an Android Keystore key).
+     * Such an identity can sign but can never be saved to a file.
+     */
+    public static NodeIdentity fromKeys(PrivateKey privateKey, PublicKey publicKey) {
+        return new NodeIdentity(privateKey, publicKey.getEncoded());
     }
 
     public String nodeId() {
@@ -69,7 +82,7 @@ public final class NodeIdentity {
 
     public byte[] sign(byte[] msg) {
         try {
-            Signature s = Signature.getInstance(ALG);
+            Signature s = Signature.getInstance(SIG_ALG);
             s.initSign(privateKey);
             s.update(msg);
             return s.sign();
@@ -81,7 +94,7 @@ public final class NodeIdentity {
     public static boolean verify(byte[] publicKey, byte[] msg, byte[] sig) {
         try {
             PublicKey pk = KeyFactory.getInstance(ALG).generatePublic(new X509EncodedKeySpec(publicKey));
-            Signature s = Signature.getInstance(ALG);
+            Signature s = Signature.getInstance(SIG_ALG);
             s.initVerify(pk);
             s.update(msg);
             return s.verify(sig);
@@ -95,9 +108,11 @@ public final class NodeIdentity {
      * it into place atomically, so a failed save never destroys an existing identity.
      */
     public void save(Path file) {
+        byte[] privateBytes = privateKey.getEncoded();
+        if (privateBytes == null) throw new IllegalStateException("this key cannot be exported to a file");
         List<String> lines = List.of(
                 HEADER,
-                Base64.getEncoder().encodeToString(privateKey.getEncoded()),
+                Base64.getEncoder().encodeToString(privateBytes),
                 Base64.getEncoder().encodeToString(publicKeyBytes));
         Path dir = file.toAbsolutePath().getParent();
         Path tmp = null;

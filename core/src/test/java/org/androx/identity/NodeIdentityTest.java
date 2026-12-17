@@ -94,4 +94,44 @@ public class NodeIdentityTest {
         NodeIdentity n = NodeIdentity.generate();
         Check.equal(n.nodeId(), NodeIdentity.nodeIdOf(n.publicKey()));
     }
+
+    /** A stand-in for a Keystore key: usable by its provider, but its bytes can never be read out. */
+    private static final class OpaqueKey implements java.security.PrivateKey {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public String getAlgorithm() {
+            return "EC";
+        }
+
+        @Override
+        public String getFormat() {
+            return null;
+        }
+
+        @Override
+        public byte[] getEncoded() {
+            return null;
+        }
+    }
+
+    public void identityBackedByNonExportableKeyCannotBeSavedToAFile() throws IOException {
+        NodeIdentity real = NodeIdentity.generate();
+        java.security.PublicKey pub = publicKeyOf(real);
+        NodeIdentity keystoreLike = NodeIdentity.fromKeys(new OpaqueKey(), pub);
+        Check.equal(real.nodeId(), keystoreLike.nodeId());
+        Path f = Files.createTempFile("androx-id", ".txt");
+        Files.delete(f);
+        Check.throwsIllegalState(() -> keystoreLike.save(f));
+        Check.isTrue(!Files.exists(f), "a file was written for a key that cannot be exported");
+    }
+
+    private static java.security.PublicKey publicKeyOf(NodeIdentity n) {
+        try {
+            return java.security.KeyFactory.getInstance("EC")
+                    .generatePublic(new java.security.spec.X509EncodedKeySpec(n.publicKey()));
+        } catch (java.security.GeneralSecurityException e) {
+            throw new AssertionError(e);
+        }
+    }
 }
