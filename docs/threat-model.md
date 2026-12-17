@@ -26,7 +26,7 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 ## Built in milestone 2A (pure-Java core, in-memory network only)
 
 - One-time pairing codes (10 characters, 50 bits, short expiry, wiped after too many failed attempts). The code is never sent: both sides prove they know it with HMAC-SHA256 bound to their key and a nonce, so pairing is mutual.
-- Each side also signs with its Ed25519 identity; the responder checks the signature before it touches the pairing code, so a request with a broken signature cannot burn attempts. Keys are free to generate, though, so a stranger with fresh keys *can* burn attempts: the limit is set high (1000) because guessing a 50-bit code online is not the threat, and per-source limits arrive with real transport. When the codes are wiped this way an audit event `pairing.exhausted` is recorded.
+- Each side also signs with its ECDSA P-256 identity; the responder checks the signature before it touches the pairing code, so a request with a broken signature cannot burn attempts. Keys are free to generate, though, so a stranger with fresh keys *can* burn attempts: the limit is set high (1000) because guessing a 50-bit code online is not the threat, and per-source limits arrive with real transport. When the codes are wiped this way an audit event `pairing.exhausted` is recorded.
 - Replayed join requests are refused; a revoked node id cannot rejoin even with a fresh code until an admin clears it.
 - Every message after pairing is signed, addressed to one recipient and carries a per-sender counter: unknown, revoked, mis-addressed, tampered and replayed messages get a generic denial and an audit entry.
 - An append-only audit log records joins, denials, and revocations without recording codes or proofs.
@@ -34,7 +34,7 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 
 ## Built in milestone 1
 
-- Ed25519 node identity from the platform provider; key files refuse truncation,
+- ECDSA P-256 node identity from the platform provider (Ed25519 is not available in software on Android, so it was not used); key files refuse truncation,
   version mismatch and key mismatch; saved with owner-only permissions where supported.
 - Versioned cluster state that rejects any corrupt or unknown input as a whole.
 - No third-party code in the build or in CI.

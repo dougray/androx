@@ -50,6 +50,9 @@ r="$(mkrepo)"; mkdir "$r/lib"; touch "$r/lib/x.jar"
 expect "jar caught" 1 scan-dependencies.sh "$r"
 
 
+r="$(mkrepo)"; printf 'host alias %s.%s.%s.%s\n' 10 0 2 2 > "$r/n.txt"
+expect "android emulator host alias allowed" 0 scan-identifiers.sh "$r"
+
 # --- review findings: scans must not pass silently or miss obvious cases ---
 r="$(mkrepo)"; printf 'addr fd7a:115c:a1e0:%s1\n' ":" > "$r/n.txt"
 expect "ipv6 caught" 1 scan-identifiers.sh "$r"

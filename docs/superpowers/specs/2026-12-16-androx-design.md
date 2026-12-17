@@ -201,7 +201,7 @@ Part A, my calls:
   This gives mutual authentication using platform crypto only. Residual risk:
   a captured exchange allows offline guessing of a 50-bit code within its
   short lifetime; a real PAKE would mean writing our own crypto, which we avoid.
-- Joiner and responder each sign with their Ed25519 identity (proof of key
+- Joiner and responder each sign with their ECDSA P-256 identity (proof of key
   possession). The responder records the joiner as trusted; the joiner records
   the responder. Denials are generic (no hint which check failed) and logged.
 - After joining, every message is signed and carries a per-sender counter;
@@ -229,8 +229,7 @@ My calls:
   joiner learns the responder's fingerprint from the join, shows it, and only
   trusts the responder after a person confirms it matches the fingerprint
   shown on the responder's screen beside the code.
-- `minSdk` 33 so the platform provider offers Ed25519; verify on the emulator
-  first. Where the identity key lives (Android Keystore versus an app-private
+- `minSdk` 33. Where the identity key lives (Android Keystore versus an app-private
   file) is decided by that spike; the file fallback is acceptable for now and
   is recorded in the threat model.
 - Discovery: `NsdManager` service type `_androx._tcp`. Two emulators cannot
@@ -238,3 +237,14 @@ My calls:
   tests pair by typing `host:port` through `adb` port forwarding.
 - Not testable without hardware: Keystore attestation, battery behaviour of the
   foreground service, discovery between two phones, AVF Linux VM.
+
+### Finding from the on-device spike (2026-12-16, Android 36 emulator)
+
+Android has **no software Ed25519**: the only provider offering it is the
+Keystore's signing-only one, so a node cannot verify a peer's Ed25519 signature
+with platform APIs. The identity algorithm therefore changed from Ed25519 to
+**ECDSA P-256** (`SHA256withECDSA`), which the JDK and the hardware-backed
+Android Keystore both support, keeping the "platform crypto only, never
+home-made" rule. `NodeIdentity.fromKeys(...)` wraps a non-exportable Keystore
+private key; such an identity can sign but can never be written to a file. On
+Android the node identity key is generated inside the Keystore.
