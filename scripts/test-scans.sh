@@ -64,7 +64,7 @@ r="$(mkrepo)"; printf '127.0.0.1 and %s.%s.%s.%s\n' 203 0 113 7 > "$r/n.txt"
 expect "public ip beside localhost caught" 1 scan-identifiers.sh "$r"
 
 r="$(mkrepo)"; printf 'ip %s.%s.%s.%s\n' 200 0 0 0 > "$r/n.txt"
-expect "200.0.0.0 not hidden by 0.0.0.0 allowance" 1 scan-identifiers.sh "$r"
+expect "address containing the all-zero allowance is still caught" 1 scan-identifiers.sh "$r"
 
 r="$(mkrepo)"; printf 'contact %s%s%s\n' "someone" "@" "example.org" > "$r/notés.txt"
 expect "non-ascii filename scanned" 1 scan-identifiers.sh "$r"
