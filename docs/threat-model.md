@@ -1,4 +1,4 @@
-# Androx threat model, v3
+# Androx threat model, v4
 
 Status: v2, updated for milestone 2A (pairing and join protocol, simulated network).
 Update at every milestone. Controls marked "planned" do not exist yet.
@@ -22,6 +22,18 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 | Malicious or mistaken admin | Wipes workloads, hides actions | Every action is written to an audit log the user cannot silently turn off |
 | Tampered update or build | Ships a bad node agent | Signed releases; updates verified before install; CI scans (secrets, identifiers, dependencies, CodeQL) |
 | Malformed or hostile input | Crashes a node or corrupts state | Strict parsing: key files and cluster state are rejected whole, never partially loaded (built and tested) |
+
+## Built in milestone 3 (web UI, remote commands, persistence)
+
+- **Web UI exposure:** listens on loopback only by default. "Allow other devices" binds it to the Wi-Fi/LAN address only (never cellular, never a wildcard) and shows a warning, because HTTP is **not encrypted**: on that network an eavesdropper can read the page and steal the session cookie. Use only on a trusted network until TLS/VPN (milestone 4).
+- **Login:** one-time 10-character code shown on the phone (2 minutes, wiped after 5 wrong guesses). Sessions are 256-bit random tokens (only their hash is kept), HttpOnly + SameSite=Strict, 15 minutes idle / 1 hour absolute, at most 8, with logout.
+- **Browser attacks:** `Host` must match a bound address (DNS rebinding); POSTs need a same-origin `Origin` and `X-Androx: 1` (CSRF); strict CSP with no inline script, no external resources, `nosniff`, `no-store`, `no-referrer`, `X-Frame-Options: DENY`; the page script only uses `textContent` (a test forbids `innerHTML`); JSON output escapes `<`, `>`, `&` and control characters.
+- **Our own HTTP parser:** GET/POST only, 8 KB headers, 4 KB body, per-read timeout, overall deadline, 8-connection cap, no chunking or keep-alive. Remaining risk: a LAN neighbour (when the LAN switch is on) can hold the 8 connections for a few seconds at a time; the loopback default avoids this.
+- **Remote commands:** `workloads`, `start`, `stop` are signed requests with signed replies, strict argument limits, and audit entries on both sides. **Any trusted peer can start or stop workloads on any other**: a cluster is one trust domain, so pair only phones you control. Revoke removes that power immediately.
+- **Replay across restarts:** counters follow the clock and each node persists the highest counter seen per peer, so a captured command cannot be replayed after a restart. A phone whose clock is set far backwards can be refused until its clock catches up; a clock set far forward burns counter space for that peer until the other side re-pairs.
+- **Persistence:** trusted peers, revocations and counters are saved atomically (owner-only where supported); a corrupt file stops the node rather than silently forgetting revocations. This closes the 2B finding that revocations were lost on restart. The audit log is still in memory only.
+- **The web UI controls only simulated workloads today;** nothing it starts runs a real process.
+- Debug builds also log the web login code (tag `androx-web-debug`), like the pairing code. Never ship the default build; use `RELEASE=1 android/build.sh`.
 
 ## Built in milestone 2B (real TCP, Android app)
 
@@ -51,7 +63,6 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 
 ## Residual risks and unknowns until real hardware
 
-- Trusted peers and revocations are kept in memory only: stopping or restarting the node (or a phone reboot) forgets all pairings **and revocations**, so a revoked node can pair again after a restart. Persisting both is the next milestone.
 - Pairing is not rate-limited per source and the listener has a fixed connection cap, so a LAN neighbour can block pairing (denial of service, no data exposure).
 - If Wi-Fi is down at start the node listens on loopback only and does not rebind when Wi-Fi returns.
 

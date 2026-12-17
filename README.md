@@ -48,4 +48,15 @@ This runs over real TCP between Android nodes (signed, not yet encrypted).
     android/run-on-emulator.sh <avd-name>              # installs on one emulator only
     android/verify-two-emulators.sh <avd-a> <avd-b>    # pairs two emulators, prints PAIRED
 
+    android/verify-web.sh <avd>                        # web UI: login, cluster, start/stop, refusals
+
 The scripts only ever target emulators, never a physical phone.
+
+## The web UI
+
+The node serves a small web UI (nodes, resource graphs, start/stop workloads).
+By default it listens on **this phone only** (`http://127.0.0.1:8080`). In the app,
+tap "Show web login code" and type the one-time code into the page. To open it from
+a laptop, the app has an explicit "Allow other devices on this network" switch;
+that traffic is **not encrypted** until the VPN/TLS milestone, so only use it on a
+network you trust. Workloads and graphs are simulated for now.
