@@ -1,0 +1,188 @@
+# Androx: design
+
+Date: 2026-12-16. Status: draft for dugcanlift's approval.
+
+## Intent and why
+
+Androx is a free, open-source cluster manager that turns old Android phones into
+nodes of a small, portable home lab. It is inspired by Proxmox VE: a Proxmox-style
+web UI to see nodes, start and stop workloads (Linux, containers such as Home
+Assistant, Plex or Jellyfin), and watch resources. Each phone brings its own
+battery as a built-in backup and can use Wi-Fi or cellular, with a VPN on top.
+
+dugcanlift's why: let people learn home labbing, basic Linux servers and clustering,
+using hardware that would otherwise sit in a drawer. Androx is the engine.
+**Pocketlab** (a separate, later project) is the learning app that uses Androx.
+
+## Goals
+
+- A node agent that runs on Android and manages one Linux guest per phone.
+- Two or more nodes discover each other, join one cluster and show in one UI.
+- Start, stop and monitor workloads (containers inside the Linux guest).
+- Wi-Fi or cellular selectable per node; a built-in VPN between nodes.
+- Whole flow runnable in emulators today via a simulated node backend, with a
+  real backend swapped in when a supported phone is available.
+- **Secure by design (dugcanlift, 2026-12-16: replicating Proxmox is one thing, doing
+  it in a very secure way is another).** Security is Androx's differentiator,
+  not a later hardening pass. See "Security and GrapheneOS" and the security
+  rules below; every milestone has a security acceptance check.
+
+## Design pillars (dugcanlift, 2026-12-16): security, portability, scalability
+
+These three decide trade-offs whenever they conflict with speed or convenience.
+My reading of each, for dugcanlift to correct:
+
+- **Security:** see "Security and GrapheneOS". Deny by default, encrypted and
+  authenticated everywhere, least privilege, audited.
+- **Portability:** two meanings, both wanted. (1) Physical: a small, battery-backed
+  kit that moves with the user and works on Wi-Fi or cellular. (2) Software:
+  nothing is welded to one phone model or OS. Androx talks to hardware only
+  through a `NodeBackend` interface (simulated, AVF/Linux Terminal, and later
+  postmarketOS or other Linux hosts), and the cluster protocol is
+  platform-neutral so a non-Android node or an iPhone controller can join later.
+  Cluster state lives in an exportable, versioned format.
+- **Scalability:** from 2 phones to dozens. No single leader that the cluster
+  cannot survive losing: agreement by quorum, state replicated across nodes,
+  nodes join and leave without a restart, workload placement chosen by free
+  CPU, memory and battery. Limits are measured by the simulated backend
+  (hundreds of fake nodes) before real hardware exists.
+
+## Non-goals
+
+- Running real Proxmox, KVM or LXC on a phone (not possible on stock Android).
+- Nested VMs inside a phone's guest (unconfirmed, treat as unavailable).
+- iPhone as a node (iOS cannot run VMs or containers). iPhone may only be a
+  controller or dashboard, later, via Pocketlab.
+- postmarketOS or rooted "legacy node" support in v1 (possible later).
+
+## Anti-goals
+
+- Copying code from Homedroid (GPL-3.0) or any other project.
+- A teaching app dressed up as infrastructure: Androx must be a real engine,
+  not a simulation, once hardware exists.
+
+## Constraints
+
+- No third-party dependencies: no outside libraries, packages, CI actions,
+  scanners or build tools. Only what Android/Google, Apple and GitHub ship, or
+  our own code. (dugcanlift's account rule.) The Linux guest's own packages (for
+  example Docker installed inside Debian) are a workload, not a project
+  dependency, but anything the build or CI pulls in is not allowed.
+- Official Linux Terminal / Android Virtualization Framework (AVF) baseline:
+  Pixel 6 and newer on Android 15+ (unverified, secondary sources). Samsung
+  and Snapdragon support is partial and conflicting. Confirm on a real phone
+  with `getprop ro.virtualization.supported` and the Developer options entry
+  "Linux development environment".
+- Android kills background work: the node agent must be a foreground service.
+- The VPN must use Android's `VpnService`; the tunnel protocol is ours to write.
+- Name: "Androx" is original; do not call it Proxmox-compatible.
+- Public open-source repo on GitHub. Scrub rules apply before every push.
+
+## Approaches considered
+
+1. **Android node app plus companion for any phone** (the whole vision). Most
+   work; the end goal.
+2. **Android only, lessons built in.** Simpler, but mixes engine and teaching.
+3. **Guided simulator only.** Quick, but not a real lab.
+
+Picked: build Androx (engine) first, as Android-only, with the teaching app
+(Pocketlab) as a separate later project. Reason: homelab-style learning needs a
+working engine; separating them keeps Androx useful on its own.
+
+## Decisions made with dugcanlift
+
+- Androx is the free open-source product; Pocketlab uses it.
+- Androx first, tested in emulators with a simulated node, hardware later.
+- Kotlin on Android's own APIs, no third-party libraries.
+- Learning app renamed to Pocketlab.
+
+## My calls (dugcanlift has not agreed to these)
+
+- Language (changed 2026-12-16): the platform-neutral core is Java 17 using
+  only the JDK, built with `javac` and bash scripts, tested with a home-made
+  harness (no JUnit). This honours the no-third-party rule with no installs
+  and keeps the core portable. The Android app wrapper (milestone 2) will need
+  Gradle and the Android Gradle Plugin; ask dugcanlift before adding them.
+- Node discovery: Android `NsdManager` (mDNS) on the local network.
+- Cluster API: HTTP/JSON served by the node agent using the platform
+  `java.net` / `HttpURLConnection` stack; web UI is plain HTML/JS served by
+  the agent, no frameworks.
+- Simulated node backend: an in-process fake that implements the same
+  `NodeBackend` interface the real AVF backend will.
+- Real backend: drive the AVF Linux VM and containers inside it; exact control
+  surface is unknown today and is the main unknown to resolve with hardware.
+- Tunnel: a small WireGuard-like design is **not** assumed; the first VPN
+  milestone is a plain authenticated, encrypted channel using platform
+  `javax.crypto`, then revisit. Never roll novel crypto: use platform primitives.
+- Licence: to be chosen by dugcanlift (Apache-2.0 or AGPL-3.0 likely).
+
+## Security and GrapheneOS
+
+GrapheneOS is a hardened Android that only installs on Pixels, so it fits
+Androx's Pixel baseline. Findings (today's search, plus my background
+knowledge, which should be re-checked against grapheneos.org before we rely
+on it):
+
+- Verified boot with rollback protection is required for supported devices
+  (from its FAQ).
+- It wants hardware virtualization (pKVM on Pixels). Its developers backported
+  Android's Linux Terminal / AVF VM support in 2025, with early stability
+  complaints and limits (forum posts). Treat "Androx on GrapheneOS" as a
+  target to test, not a given.
+- Pixel 11 support was blocked on hardware memory tagging (MTE) firmware; a
+  December 2026 report says Google's update fixes that (secondary source).
+- From background knowledge, not re-verified: hardened_malloc, per-app
+  network and sensor permission toggles, USB-C port control, auto-reboot,
+  and sandboxed Google Play.
+
+What Androx should take from this:
+
+- Run on a Pixel with verified boot intact and the bootloader locked; document
+  GrapheneOS as the recommended hardened OS for nodes.
+- The node agent asks for the fewest permissions possible (network, foreground
+  service, VPN) and works with network and sensor toggles off.
+- Authenticate every node before it joins a cluster; encrypt all node-to-node
+  traffic; no unauthenticated management port on any network.
+- Keep the web UI off cellular and public networks unless the VPN is up.
+- Test the real backend on both stock Android and GrapheneOS.
+
+Security rules for every milestone (my proposals, for dugcanlift to adjust):
+
+- Deny by default: a new node can do nothing until a person approves it with
+  a one-time pairing code shown on an existing node.
+- Per-node identity keys generated on the phone and stored in Android Keystore
+  (platform hardware-backed storage); keys never leave the device.
+- Mutual authentication and encryption on all node traffic, built only from
+  platform crypto (`javax.crypto`, Keystore); no home-made algorithms.
+- Least privilege: workloads run inside the Linux guest, never with access to
+  the Android side or other nodes beyond what is granted.
+- Management UI requires login, rate limits attempts, and logs every
+  action to an audit log that the user cannot silently turn off.
+- Secrets scan, dependency scan and CodeQL are required CI gates; a threat
+  model is written before milestone 2 and updated each milestone.
+- Release builds are signed; updates are verified before install.
+
+## Milestones
+
+1. Skeleton app, node identity, simulated backend, tests.
+2. Discovery and join: two emulated nodes form a cluster.
+3. Web UI: nodes, workloads, start/stop, resource graphs (simulated data).
+4. Network selection (Wi-Fi/cellular) and VPN channel.
+5. Real AVF backend on a supported Pixel (needs hardware).
+
+## CI/CD checks
+
+- Repo has no CI today. Step one of the plan adds it.
+- Where: GitHub Actions (public repo). Workflows use only GitHub-provided
+  actions (`actions/checkout`, CodeQL) and shell, no other third-party actions.
+- Runs: unit tests, build, secrets scan (gitleaks is third-party: use a
+  home-grown grep scan or ask dugcanlift first), identifier scan (our own script),
+  dependency scan (trivially passes if there are no dependencies), CodeQL.
+- Green means: every workflow above passes on the PR before merge. Never merge
+  with no checks without saying so.
+
+## Open for the builder
+
+- Exact AVF control interface and whether Docker runs in the guest.
+- Whether `NsdManager` works between emulators (may need a documented fallback).
+- Test layout and package structure.
