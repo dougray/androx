@@ -24,6 +24,10 @@ public final class Check {
         throwsType(IllegalStateException.class, r);
     }
 
+    public static void throwsUnsupported(Runnable r) {
+        throwsType(UnsupportedOperationException.class, r);
+    }
+
     private static void throwsType(Class<? extends RuntimeException> type, Runnable r) {
         try {
             r.run();
