@@ -79,4 +79,48 @@ public class ClusterStateTest {
         a.withNode("x", List.of());
         Check.equal(0, a.nodes().size());
     }
+
+    private static final String H = "androx-cluster v1\n";
+
+    public void importRejectsDuplicateWorkloadIdWithinNode() {
+        Check.throwsIllegalArgument(() -> ClusterState.importFrom(
+                H + "node a\nworkload w1|x|i|1|RUNNING\nworkload w1|y|i|1|RUNNING\n"));
+    }
+
+    public void importRejectsTwoRunningWorkloadsWithSameName() {
+        Check.throwsIllegalArgument(() -> ClusterState.importFrom(
+                H + "node a\nworkload w1|x|i|1|RUNNING\nworkload w2|x|i|1|RUNNING\n"));
+    }
+
+    public void importAllowsSameNameWhenOneIsStopped() {
+        Check.equal(2, ClusterState.importFrom(
+                H + "node a\nworkload w1|x|i|1|STOPPED\nworkload w2|x|i|1|RUNNING\n").nodes().get("a").size());
+    }
+
+    public void importRejectsZeroNegativeAndPlusSignedMemory() {
+        for (String m : new String[] {"0", "-5", "+5"}) {
+            Check.throwsIllegalArgument(() -> ClusterState.importFrom(
+                    H + "node a\nworkload w1|x|i|" + m + "|RUNNING\n"));
+        }
+    }
+
+    public void importAcceptsCrlfAndTrailingBlankLines() {
+        ClusterState s = ClusterState.importFrom(
+                "androx-cluster v1\r\nnode a\r\nworkload w1|x|i|1|RUNNING\r\n\r\n\r\n");
+        Check.equal(1, s.nodes().get("a").size());
+    }
+
+    public void importNullIsIllegalArgument() {
+        Check.throwsIllegalArgument(() -> ClusterState.importFrom(null));
+    }
+
+    public void withNodeRejectsDuplicatesBadMemoryAndNulls() {
+        Check.throwsIllegalArgument(() -> ClusterState.empty().withNode("a", List.of(w("w1", "x"), w("w1", "y"))));
+        Check.throwsIllegalArgument(() -> ClusterState.empty().withNode("a", List.of(w("w1", "x"), w("w2", "x"))));
+        Check.throwsIllegalArgument(() -> ClusterState.empty().withNode("a",
+                List.of(new Workload("w1", "x", "i", 0, WorkloadState.RUNNING))));
+        Check.throwsIllegalArgument(() -> ClusterState.empty().withNode("a",
+                List.of(new Workload("w1", "x", "i", 1, null))));
+        Check.throwsIllegalArgument(() -> ClusterState.empty().withNode("a", null));
+    }
 }
