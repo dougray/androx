@@ -45,7 +45,14 @@ public final class JoinResponder {
         String nodeId = NodeIdentity.nodeIdOf(req.publicKey());
         if (trusted.isRevoked(nodeId)) return deny("revoked node " + nodeId);
 
+        for (Peer other : trusted.peers()) {
+            if (other.address().equals(req.address()) && !other.nodeId().equals(nodeId)) {
+                return deny("address already used by another peer");
+            }
+        }
+
         AtomicReference<String> usedCode = new AtomicReference<>();
+        int exhaustionsBefore = pairing.exhaustions();
         boolean ok = pairing.redeem(code -> {
             byte[] expected = JoinCrypto.proof(code, "joiner", req.publicKey(), req.nonce());
             if (JoinCrypto.equal(expected, req.proof())) {
@@ -54,8 +61,18 @@ public final class JoinResponder {
             }
             return false;
         });
-        if (!ok) return deny("pairing proof not accepted");
+        if (!ok) {
+            if (pairing.exhaustions() > exhaustionsBefore) {
+                audit.record("pairing.exhausted", "too many failed attempts; live codes cleared");
+            }
+            return deny("pairing proof not accepted");
+        }
 
+        trusted.find(nodeId).ifPresent(old -> {
+            if (!old.address().equals(req.address())) {
+                audit.record("peer.address.changed", "node " + nodeId + " moved from " + old.address() + " to " + req.address());
+            }
+        });
         trusted.trust(new Peer(nodeId, req.publicKey(), req.address()));
         byte[] proof = JoinCrypto.proof(usedCode.get(), "responder", self.publicKey(), req.nonce());
         JoinAccept unsigned = new JoinAccept(self.publicKey(), proof, new byte[0]);

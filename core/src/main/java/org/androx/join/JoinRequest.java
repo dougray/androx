@@ -2,15 +2,17 @@ package org.androx.join;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import org.androx.node.Fields;
 
 /** What a new node sends to join: its key, a nonce, where to reach it, a code proof and its signature. */
 public record JoinRequest(byte[] publicKey, byte[] nonce, String address, byte[] proof, byte[] signature) {
-    private static final int MAX_ADDRESS = 128;
+    /** A host or host:port made only of letters, digits and . : _ - [ ] (no markup, no control characters). */
+    private static final java.util.regex.Pattern ADDRESS =
+            java.util.regex.Pattern.compile("[A-Za-z0-9._:\\[\\]-]{1,128}");
 
     public JoinRequest {
-        Fields.requireToken(address, "address");
-        if (address.length() > MAX_ADDRESS) throw new IllegalArgumentException("address too long");
+        if (address == null || !ADDRESS.matcher(address).matches()) {
+            throw new IllegalArgumentException("invalid address");
+        }
         publicKey = publicKey.clone();
         nonce = nonce.clone();
         proof = proof.clone();

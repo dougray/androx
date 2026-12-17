@@ -23,6 +23,7 @@ public final class PairingService {
     private final SecureRandom rng;
     private final Map<String, Instant> expiries = new LinkedHashMap<>();
     private int failures;
+    private int exhaustions;
 
     public PairingService(Clock clock, Duration ttl, int maxAttempts, SecureRandom rng) {
         if (ttl.isZero() || ttl.isNegative()) throw new IllegalArgumentException("ttl must be positive");
@@ -34,6 +35,8 @@ public final class PairingService {
     }
 
     public synchronized String issue() {
+        purgeExpired();
+        failures = 0; // a new code starts a fresh window of attempts
         String code;
         do {
             StringBuilder sb = new StringBuilder(CODE_LENGTH);
@@ -58,8 +61,20 @@ public final class PairingService {
         if (++failures >= maxAttempts) {
             expiries.clear();
             failures = 0;
+            exhaustions++;
         }
         return false;
+    }
+
+    /** Kills every live code, for example after a failed join the user does not trust. */
+    public synchronized void cancelAll() {
+        expiries.clear();
+        failures = 0;
+    }
+
+    /** How many times too many failed attempts have wiped the codes. */
+    public synchronized int exhaustions() {
+        return exhaustions;
     }
 
     public synchronized int activeCount() {
@@ -70,5 +85,6 @@ public final class PairingService {
     private void purgeExpired() {
         Instant now = clock.instant();
         expiries.values().removeIf(exp -> !now.isBefore(exp));
+        if (expiries.isEmpty()) failures = 0;
     }
 }

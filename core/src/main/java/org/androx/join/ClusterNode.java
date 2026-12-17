@@ -4,7 +4,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -21,6 +22,9 @@ public final class ClusterNode {
     private static final byte[] JOIN_PREFIX = (Wire.HEADER + "\nreq\n").getBytes(StandardCharsets.UTF_8);
     private static final byte[] MSG_PREFIX = (SignedMessage.HEADER + "\nmsg\n").getBytes(StandardCharsets.UTF_8);
     private static final String STATUS = "status";
+    // Online guessing of a 50-bit code is not the threat; a low limit would only let strangers wipe codes.
+    private static final int MAX_PAIRING_ATTEMPTS = 1000;
+    private static final Duration PAIRING_TTL = Duration.ofMinutes(2);
 
     private final String address;
     private final NodeIdentity id;
@@ -31,8 +35,8 @@ public final class ClusterNode {
     private final TrustedNodes trusted = new TrustedNodes();
     private final AuditLog audit;
     private final JoinResponder responder;
-    private final Map<String, Long> sent = new HashMap<>();
-    private final Map<String, Long> lastSeen = new HashMap<>();
+    private final Map<String, Long> sent = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastSeen = new ConcurrentHashMap<>();
 
     public ClusterNode(String address, NodeIdentity id, NodeBackend backend, Clock clock, InMemoryNetwork net) {
         Fields.requireToken(address, "address");
@@ -40,7 +44,7 @@ public final class ClusterNode {
         this.id = id;
         this.backend = backend;
         this.net = net;
-        this.pairing = new PairingService(clock, Duration.ofMinutes(5), 5, rng);
+        this.pairing = new PairingService(clock, PAIRING_TTL, MAX_PAIRING_ATTEMPTS, rng);
         this.audit = new AuditLog(clock);
         this.responder = new JoinResponder(id, pairing, trusted, audit);
         net.register(address, this::handle);
@@ -62,25 +66,34 @@ public final class ClusterNode {
         return pairing.issue();
     }
 
+    public void cancelPairingCodes() {
+        pairing.cancelAll();
+        audit.record("pairing.cancelled", "all live pairing codes cancelled");
+    }
+
     public void revoke(String nodeId) {
         trusted.revoke(nodeId);
         audit.record("peer.revoked", nodeId);
     }
 
-    public synchronized void joinCluster(String peerAddress, String code) {
+    public void joinCluster(String peerAddress, String code) {
         Peer p = Joiner.join(id, address, net.connect(peerAddress), peerAddress, code, rng);
         trusted.trust(p);
         audit.record("peer.joined", p.nodeId());
     }
 
-    /** Asks a trusted peer for its stats with a signed request and verifies the signed reply. */
-    public synchronized NodeStats statusOf(String peerAddress) {
-        Peer peer = trusted.peers().stream().filter(p -> p.address().equals(peerAddress)).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("not a trusted peer: " + peerAddress));
+    /**
+     * Asks a trusted peer (identified by node id; its address is only a routing hint)
+     * for its stats with a signed request, and verifies the signed reply. Holds no
+     * lock while waiting on the network.
+     */
+    public NodeStats statusOf(String peerNodeId) {
+        Peer peer = trusted.find(peerNodeId)
+                .orElseThrow(() -> new IllegalArgumentException("not a trusted peer: " + peerNodeId));
         long counter = sent.merge(peer.nodeId(), 1L, Long::sum);
         SignedMessage request = SignedMessage.sign(id, SignedMessage.REQUEST, peer.nodeId(), counter,
                 STATUS.getBytes(StandardCharsets.UTF_8));
-        byte[] replyBytes = net.connect(peerAddress).request(request.encode());
+        byte[] replyBytes = net.connect(peer.address()).request(request.encode());
         SignedMessage reply;
         try {
             reply = SignedMessage.decode(replyBytes);
@@ -110,15 +123,23 @@ public final class ClusterNode {
         }
     }
 
-    private synchronized byte[] handleSigned(byte[] message) {
+    private byte[] handleSigned(byte[] message) {
         SignedMessage m = SignedMessage.decode(message);
         Optional<Peer> sender = trusted.find(m.senderNodeId());
         if (sender.isEmpty()) return deny("unknown or revoked sender");
         if (!m.recipientNodeId().equals(id.nodeId())) return deny("message for another node");
         if (!m.verifies(sender.get().publicKey(), SignedMessage.REQUEST)) return deny("bad signature");
-        if (m.counter() <= lastSeen.getOrDefault(m.senderNodeId(), 0L)) return deny("old counter");
         if (!new String(m.payload(), StandardCharsets.UTF_8).equals(STATUS)) return deny("unknown request");
-        lastSeen.put(m.senderNodeId(), m.counter());
+        AtomicBoolean fresh = new AtomicBoolean(false);
+        lastSeen.compute(m.senderNodeId(), (k, prev) -> {
+            long seen = prev == null ? 0L : prev;
+            if (m.counter() > seen) {
+                fresh.set(true);
+                return m.counter();
+            }
+            return prev;
+        });
+        if (!fresh.get()) return deny("old counter");
         NodeStats s = backend.stats();
         byte[] payload = (s.cpuPercent() + "|" + s.memFreeBytes() + "|" + s.batteryPercent())
                 .getBytes(StandardCharsets.UTF_8);
