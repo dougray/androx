@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/androx-logo.png" alt="Androx" width="480"></p>
+
 # Androx
 
 Androx is a free, open-source, security-first cluster manager that turns old
