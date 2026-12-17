@@ -12,3 +12,10 @@ Pillars: security, portability, scalability. See `docs/superpowers/specs/`.
 ## Run the tests
 
     ./test.sh
+
+## CI and what "green" means
+
+Workflow `.github/workflows/ci.yml` (GitHub Actions, public repo) runs
+`test`, `scans` (home-grown secrets, identifier and dependency scans) and
+`codeql`. A change may merge only when all three pass. Run the scans locally
+with `scripts/scan-*.sh` and `scripts/test-scans.sh`.
