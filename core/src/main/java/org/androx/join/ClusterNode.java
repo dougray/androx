@@ -80,10 +80,29 @@ public final class ClusterNode {
         audit.record("peer.revoked", nodeId);
     }
 
-    public void joinCluster(String peerAddress, String code) {
+    /** This node's fingerprint, shown beside the pairing code so the joiner can compare. */
+    public String fingerprint() {
+        return Fingerprint.of(id.nodeId());
+    }
+
+    /**
+     * Runs the join with the pairing code but does not trust the responder yet:
+     * a person must compare {@link PendingPeer#fingerprint()} with the one on the
+     * other phone, then call {@link #confirm} or {@link #decline}. (The responder
+     * trusts this node as soon as the code checks out.)
+     */
+    public PendingPeer joinPending(String peerAddress, String code) {
         Peer p = Joiner.join(id, address, net.connect(peerAddress), peerAddress, code, rng);
-        trusted.trust(p);
-        audit.record("peer.joined", p.nodeId());
+        return new PendingPeer(p);
+    }
+
+    public void confirm(PendingPeer pending) {
+        trusted.trust(pending.peer());
+        audit.record("peer.joined", pending.peer().nodeId());
+    }
+
+    public void decline(PendingPeer pending) {
+        audit.record("peer.declined", pending.peer().nodeId());
     }
 
     /**
