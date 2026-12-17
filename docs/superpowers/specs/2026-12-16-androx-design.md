@@ -211,3 +211,30 @@ Part A, my calls:
   sockets arrive with the Android app.
 - Out of scope for Part A: copying the trust list to third nodes and quorum
   (milestone 3 design), the web UI, VPN.
+
+## Milestone 2B decisions (Part B: Android app, 2026-12-16)
+
+Recon: this Mac has JDK 17, Android SDK platforms 36/37, build-tools 35 to 37
+(`aapt2`, `d8`, `zipalign`, `apksigner`), an android-36 emulator image and
+several AVDs. Build is plain SDK tools plus bash, no Gradle (dugcanlift's choice).
+
+My calls:
+- Keep the Android layer thin. All logic stays in the pure-Java core so it is
+  tested on the JVM; the app is a wrapper (service, UI, discovery).
+- Real transport is plain TCP carrying our signed messages, length-prefixed,
+  size-limited, with timeouts and a connection cap. Messages are signed but
+  not yet encrypted; encryption (with the VPN work) is the next security step
+  and stays on the threat model until done.
+- Fix the fake-responder risk from the review: pairing becomes two-step. The
+  joiner learns the responder's fingerprint from the join, shows it, and only
+  trusts the responder after a person confirms it matches the fingerprint
+  shown on the responder's screen beside the code.
+- `minSdk` 33 so the platform provider offers Ed25519; verify on the emulator
+  first. Where the identity key lives (Android Keystore versus an app-private
+  file) is decided by that spike; the file fallback is acceptable for now and
+  is recorded in the threat model.
+- Discovery: `NsdManager` service type `_androx._tcp`. Two emulators cannot
+  see each other's mDNS, so cross-device discovery needs real phones; emulator
+  tests pair by typing `host:port` through `adb` port forwarding.
+- Not testable without hardware: Keystore attestation, battery behaviour of the
+  foreground service, discovery between two phones, AVF Linux VM.
