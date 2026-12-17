@@ -219,8 +219,12 @@ public class MainActivity extends Activity {
                     LinearLayout row = new LinearLayout(MainActivity.this);
                     row.addView(button("Refresh", v -> refreshStatus(node, p)));
                     row.addView(button("Revoke", v -> {
-                        node.revoke(p.nodeId());
-                        statusByNodeId.remove(p.nodeId());
+                        try {
+                            node.revoke(p.nodeId());
+                            statusByNodeId.remove(p.nodeId());
+                        } catch (IllegalStateException e) {
+                            statusByNodeId.put(p.nodeId(), "could not save the revoke; it was NOT applied. Free some storage and retry");
+                        }
                     }));
                     out.addView(row);
                 }

@@ -48,6 +48,8 @@ public final class WebApi implements MiniHttp.Handler {
                 case "/style.css": return page("text/css; charset=utf-8", WebAssets.STYLE_CSS);
                 default:
                     if (!r.path().startsWith("/api/")) return plain(404, "Not Found");
+                    // API reads need the custom header too, so another web page on this host cannot fire them.
+                    if (!"1".equals(r.headers().get("x-androx"))) return plain(403, "Forbidden");
             }
         } else {
             if (!"1".equals(r.headers().get("x-androx"))) return plain(403, "Forbidden");

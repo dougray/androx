@@ -41,6 +41,7 @@ public final class ClusterNode {
     private final AuditLog audit;
     private final JoinResponder responder;
     private final Map<String, Long> sent = new ConcurrentHashMap<>();
+    private final Map<String, Object> peerLocks = new ConcurrentHashMap<>();
 
     public ClusterNode(String address, NodeIdentity id, NodeBackend backend, Clock clock, Network net) {
         this(address, id, backend, clock, net, null);
@@ -199,21 +200,26 @@ public final class ClusterNode {
     private String ask(String peerNodeId, String payload) {
         Peer peer = trusted.find(peerNodeId)
                 .orElseThrow(() -> new IllegalArgumentException("not a trusted peer: " + peerNodeId));
-        // Counters follow the clock (and always increase) so a restarted sender is never behind what the
-        // receiver has already seen, while a message captured before a restart stays too old to replay.
-        long counter = sent.merge(peer.nodeId(), clock.millis(), (prev, now) -> Math.max(prev + 1, now));
-        SignedMessage request = SignedMessage.sign(id, SignedMessage.REQUEST, peer.nodeId(), counter,
-                payload.getBytes(StandardCharsets.UTF_8));
-        byte[] replyBytes = net.connect(peer.address()).request(request.encode());
+        // One request at a time per peer, so counters reach it in the order they were chosen (the peer accepts only
+        // increasing counters). The lock is per target and the target's handler never asks us back under it.
         SignedMessage reply;
-        try {
-            reply = SignedMessage.decode(replyBytes);
-        } catch (IllegalArgumentException e) {
-            throw new JoinDeniedException("request denied");
-        }
-        if (!reply.senderNodeId().equals(peer.nodeId()) || !reply.recipientNodeId().equals(id.nodeId())
-                || reply.counter() != counter || !reply.verifies(peer.publicKey(), SignedMessage.RESPONSE)) {
-            throw new JoinDeniedException("reply not accepted");
+        long counter;
+        synchronized (peerLocks.computeIfAbsent(peer.nodeId(), k -> new Object())) {
+            // Counters follow the clock (and always increase) so a restarted sender is never behind what the
+            // receiver has already seen, while a message captured before a restart stays too old to replay.
+            counter = sent.merge(peer.nodeId(), clock.millis(), (prev, now) -> Math.max(prev + 1, now));
+            SignedMessage request = SignedMessage.sign(id, SignedMessage.REQUEST, peer.nodeId(), counter,
+                    payload.getBytes(StandardCharsets.UTF_8));
+            byte[] replyBytes = net.connect(peer.address()).request(request.encode());
+            try {
+                reply = SignedMessage.decode(replyBytes);
+            } catch (IllegalArgumentException e) {
+                throw new JoinDeniedException("request denied");
+            }
+            if (!reply.senderNodeId().equals(peer.nodeId()) || !reply.recipientNodeId().equals(id.nodeId())
+                    || reply.counter() != counter || !reply.verifies(peer.publicKey(), SignedMessage.RESPONSE)) {
+                throw new JoinDeniedException("reply not accepted");
+            }
         }
         String text = new String(reply.payload(), StandardCharsets.UTF_8);
         if (text.startsWith("ok\n")) return text.substring(3);

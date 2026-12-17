@@ -59,7 +59,8 @@ final class Discovery {
 
                     @Override
                     public void onServiceResolved(NsdServiceInfo r) {
-                        if (r.getHost() == null) return;
+                        // Nodes listen on IPv4 only; scoped IPv6 results would not be valid peer addresses.
+                        if (r.getHost() == null || r.getHost().getHostAddress().indexOf(':') >= 0) return;
                         String addr = r.getHost().getHostAddress() + ":" + r.getPort();
                         boolean self = r.getServiceName().equals(ownName);
                         found.put(r.getServiceName(), new Found(r.getServiceName(), addr, self));
