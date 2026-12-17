@@ -1,0 +1,129 @@
+package org.androx.identity;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.SecureRandom;
+import java.security.Signature;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Base64;
+import java.util.List;
+
+/**
+ * A node's cryptographic identity: an Ed25519 key pair from the platform
+ * provider. The node id is the SHA-256 of the public key, so it cannot be
+ * claimed without the private key. On Android the private key will live in
+ * the Keystore; the file form here is for the JVM core and tests.
+ */
+public final class NodeIdentity {
+    private static final String HEADER = "androx-identity v1";
+    private static final String ALG = "Ed25519";
+
+    private final PrivateKey privateKey;
+    private final byte[] publicKeyBytes;
+
+    private NodeIdentity(PrivateKey privateKey, byte[] publicKeyBytes) {
+        this.privateKey = privateKey;
+        this.publicKeyBytes = publicKeyBytes;
+    }
+
+    public static NodeIdentity generate() {
+        try {
+            KeyPair kp = KeyPairGenerator.getInstance(ALG).generateKeyPair();
+            return new NodeIdentity(kp.getPrivate(), kp.getPublic().getEncoded());
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Ed25519 unavailable", e);
+        }
+    }
+
+    public String nodeId() {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(publicKeyBytes);
+            StringBuilder sb = new StringBuilder(64);
+            for (byte b : h) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public byte[] publicKey() {
+        return publicKeyBytes.clone();
+    }
+
+    public byte[] sign(byte[] msg) {
+        try {
+            Signature s = Signature.getInstance(ALG);
+            s.initSign(privateKey);
+            s.update(msg);
+            return s.sign();
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public static boolean verify(byte[] publicKey, byte[] msg, byte[] sig) {
+        try {
+            PublicKey pk = KeyFactory.getInstance(ALG).generatePublic(new X509EncodedKeySpec(publicKey));
+            Signature s = Signature.getInstance(ALG);
+            s.initVerify(pk);
+            s.update(msg);
+            return s.verify(sig);
+        } catch (GeneralSecurityException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** Writes the identity with owner-only permissions where the OS supports it. */
+    public void save(Path file) {
+        List<String> lines = List.of(
+                HEADER,
+                Base64.getEncoder().encodeToString(privateKey.getEncoded()),
+                Base64.getEncoder().encodeToString(publicKeyBytes));
+        try {
+            Files.deleteIfExists(file);
+            try {
+                Files.createFile(file, PosixFilePermissions.asFileAttribute(
+                        PosixFilePermissions.fromString("rw-------")));
+            } catch (UnsupportedOperationException e) {
+                Files.createFile(file);
+            }
+            Files.write(file, lines, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot save identity", e);
+        }
+    }
+
+    /** Loads an identity, refusing anything truncated, edited or of another version. */
+    public static NodeIdentity load(Path file) {
+        try {
+            List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            if (lines.size() != 3 || !lines.get(0).equals(HEADER)) {
+                throw new IllegalArgumentException("not a valid androx identity file");
+            }
+            byte[] priv = Base64.getDecoder().decode(lines.get(1));
+            byte[] pub = Base64.getDecoder().decode(lines.get(2));
+            PrivateKey sk = KeyFactory.getInstance(ALG).generatePrivate(new PKCS8EncodedKeySpec(priv));
+            NodeIdentity id = new NodeIdentity(sk, pub);
+            byte[] challenge = new byte[32];
+            new SecureRandom().nextBytes(challenge);
+            if (!verify(pub, challenge, id.sign(challenge))) {
+                throw new IllegalArgumentException("public key does not match private key");
+            }
+            return id;
+        } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
+            if (e instanceof IllegalArgumentException iae) throw iae;
+            throw new IllegalArgumentException("cannot load identity: " + e.getMessage(), e);
+        }
+    }
+}
