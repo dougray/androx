@@ -5,7 +5,6 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,14 +31,22 @@ public final class ClusterNode {
     private final Network net;
     private final SecureRandom rng = new SecureRandom();
     private final PairingService pairing;
-    private final TrustedNodes trusted = new TrustedNodes();
+    private final TrustedNodes trusted;
+    private final Clock clock;
     private final AuditLog audit;
     private final JoinResponder responder;
     private final Map<String, Long> sent = new ConcurrentHashMap<>();
-    private final Map<String, Long> lastSeen = new ConcurrentHashMap<>();
 
     public ClusterNode(String address, NodeIdentity id, NodeBackend backend, Clock clock, Network net) {
+        this(address, id, backend, clock, net, null);
+    }
+
+    /** With a trust file the node remembers peers, revocations and replay counters across restarts. */
+    public ClusterNode(String address, NodeIdentity id, NodeBackend backend, Clock clock, Network net,
+            java.nio.file.Path trustFile) {
         Fields.requireToken(address, "address");
+        this.clock = clock;
+        this.trusted = trustFile == null ? new TrustedNodes() : TrustedNodes.open(trustFile);
         this.id = id;
         this.backend = backend;
         this.net = net;
@@ -73,6 +80,10 @@ public final class ClusterNode {
     public void cancelPairingCodes() {
         pairing.cancelAll();
         audit.record("pairing.cancelled", "all live pairing codes cancelled");
+    }
+
+    public boolean isRevoked(String nodeId) {
+        return trusted.isRevoked(nodeId);
     }
 
     public void revoke(String nodeId) {
@@ -113,7 +124,9 @@ public final class ClusterNode {
     public NodeStats statusOf(String peerNodeId) {
         Peer peer = trusted.find(peerNodeId)
                 .orElseThrow(() -> new IllegalArgumentException("not a trusted peer: " + peerNodeId));
-        long counter = sent.merge(peer.nodeId(), 1L, Long::sum);
+        // Counters follow the clock (and always increase) so a restarted sender is never behind what the
+        // receiver has already seen, while a message captured before a restart stays too old to replay.
+        long counter = sent.merge(peer.nodeId(), clock.millis(), (prev, now) -> Math.max(prev + 1, now));
         SignedMessage request = SignedMessage.sign(id, SignedMessage.REQUEST, peer.nodeId(), counter,
                 STATUS.getBytes(StandardCharsets.UTF_8));
         byte[] replyBytes = net.connect(peer.address()).request(request.encode());
@@ -153,16 +166,7 @@ public final class ClusterNode {
         if (!m.recipientNodeId().equals(id.nodeId())) return deny("message for another node");
         if (!m.verifies(sender.get().publicKey(), SignedMessage.REQUEST)) return deny("bad signature");
         if (!new String(m.payload(), StandardCharsets.UTF_8).equals(STATUS)) return deny("unknown request");
-        AtomicBoolean fresh = new AtomicBoolean(false);
-        lastSeen.compute(m.senderNodeId(), (k, prev) -> {
-            long seen = prev == null ? 0L : prev;
-            if (m.counter() > seen) {
-                fresh.set(true);
-                return m.counter();
-            }
-            return prev;
-        });
-        if (!fresh.get()) return deny("old counter");
+        if (!trusted.accept(m.senderNodeId(), m.counter())) return deny("old counter");
         NodeStats s = backend.stats();
         byte[] payload = (s.cpuPercent() + "|" + s.memFreeBytes() + "|" + s.batteryPercent())
                 .getBytes(StandardCharsets.UTF_8);
