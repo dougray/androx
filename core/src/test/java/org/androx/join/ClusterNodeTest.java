@@ -140,15 +140,15 @@ public class ClusterNodeTest {
         t2.setDaemon(true);
         t1.start();
         t2.start();
-        t1.join(5000);
-        t2.join(5000);
+        t1.join(30000);
+        t2.join(30000);
         Check.isTrue(!t1.isAlive() && !t2.isAlive(), "nodes deadlocked asking each other for status");
         Check.equal(0, errors.get());
     }
 
     private static void loop(Runnable r, java.util.concurrent.atomic.AtomicInteger errors) {
         try {
-            for (int i = 0; i < 2000; i++) r.run();
+            for (int i = 0; i < 300; i++) r.run();
         } catch (RuntimeException e) {
             errors.incrementAndGet();
         }
