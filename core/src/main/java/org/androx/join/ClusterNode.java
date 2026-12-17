@@ -12,6 +12,8 @@ import org.androx.identity.NodeIdentity;
 import org.androx.node.Fields;
 import org.androx.node.NodeBackend;
 import org.androx.node.NodeStats;
+import org.androx.node.Workload;
+import org.androx.node.WorkloadState;
 
 /**
  * One member of an Androx cluster. Deny by default: it answers only the join
@@ -21,6 +23,9 @@ public final class ClusterNode {
     private static final byte[] JOIN_PREFIX = (Wire.HEADER + "\nreq\n").getBytes(StandardCharsets.UTF_8);
     private static final byte[] MSG_PREFIX = (SignedMessage.HEADER + "\nmsg\n").getBytes(StandardCharsets.UTF_8);
     private static final String STATUS = "status";
+    private static final java.util.Set<String> COMMANDS = java.util.Set.of(STATUS, "workloads", "start", "stop");
+    // One reply must fit in a 4096-byte frame with the signature and header around it.
+    private static final int MAX_LIST_BYTES = 1800;
     // Online guessing of a 50-bit code is not the threat; a low limit would only let strangers wipe codes.
     private static final int MAX_PAIRING_ATTEMPTS = 1000;
     private static final Duration PAIRING_TTL = Duration.ofMinutes(2);
@@ -122,13 +127,83 @@ public final class ClusterNode {
      * lock while waiting on the network.
      */
     public NodeStats statusOf(String peerNodeId) {
+        String body = ask(peerNodeId, STATUS);
+        String[] f = body.split("\\|", -1);
+        try {
+            return new NodeStats(Integer.parseInt(f[0]), Long.parseLong(f[1]), Integer.parseInt(f[2]));
+        } catch (RuntimeException e) {
+            throw new JoinDeniedException("reply not understood");
+        }
+    }
+
+    /** This node's own stats (used when the web UI asks about this node). */
+    public NodeStats localStats() {
+        return backend.stats();
+    }
+
+    public List<Workload> localWorkloads() {
+        return backend.list();
+    }
+
+    /** The workloads on a node: this one (by its own id) or a trusted peer. */
+    public WorkloadList workloadsOf(String nodeId) {
+        if (nodeId.equals(id.nodeId())) return fit(backend.list());
+        String body = ask(nodeId, "workloads");
+        String[] lines = body.split("\n", -1);
+        try {
+            int total = Integer.parseInt(lines[0]);
+            List<Workload> items = new java.util.ArrayList<>();
+            for (int i = 1; i < lines.length; i++) if (!lines[i].isEmpty()) items.add(parseWorkload(lines[i]));
+            return new WorkloadList(items, total);
+        } catch (RuntimeException e) {
+            throw new JoinDeniedException("reply not understood");
+        }
+    }
+
+    /** Starts a workload on a node: this one or a trusted peer. Throws what the backend throws. */
+    public Workload startOn(String nodeId, String name, String image, long memBytes) {
+        checkNewWorkload(name, image, memBytes);
+        if (nodeId.equals(id.nodeId())) {
+            Workload w = backend.start(name, image, memBytes);
+            audit.record("workload.started", w.id() + " " + name);
+            return w;
+        }
+        audit.record("cmd.sent", "start " + name + " on " + nodeId);
+        try {
+            return parseWorkload(ask(nodeId, "start|" + name + "|" + image + "|" + memBytes));
+        } catch (RuntimeException e) {
+            if (e instanceof IllegalStateException || e instanceof IllegalArgumentException || e instanceof JoinDeniedException) throw e;
+            throw new JoinDeniedException("reply not understood");
+        }
+    }
+
+    public void stopOn(String nodeId, String workloadId) {
+        Fields.requireToken(workloadId, "workload id");
+        if (nodeId.equals(id.nodeId())) {
+            backend.stop(workloadId);
+            audit.record("workload.stopped", workloadId);
+            return;
+        }
+        audit.record("cmd.sent", "stop " + workloadId + " on " + nodeId);
+        ask(nodeId, "stop|" + workloadId);
+    }
+
+    private static void checkNewWorkload(String name, String image, long memBytes) {
+        Fields.requireText(name, "workload name");
+        Fields.requireText(image, "workload image");
+        if (name.length() > 64 || image.length() > 128) throw new IllegalArgumentException("name or image too long");
+        if (memBytes <= 0) throw new IllegalArgumentException("memBytes must be positive");
+    }
+
+    /** One signed request and its verified signed reply; the body of an "ok" reply, or the error as an exception. */
+    private String ask(String peerNodeId, String payload) {
         Peer peer = trusted.find(peerNodeId)
                 .orElseThrow(() -> new IllegalArgumentException("not a trusted peer: " + peerNodeId));
         // Counters follow the clock (and always increase) so a restarted sender is never behind what the
         // receiver has already seen, while a message captured before a restart stays too old to replay.
         long counter = sent.merge(peer.nodeId(), clock.millis(), (prev, now) -> Math.max(prev + 1, now));
         SignedMessage request = SignedMessage.sign(id, SignedMessage.REQUEST, peer.nodeId(), counter,
-                STATUS.getBytes(StandardCharsets.UTF_8));
+                payload.getBytes(StandardCharsets.UTF_8));
         byte[] replyBytes = net.connect(peer.address()).request(request.encode());
         SignedMessage reply;
         try {
@@ -140,11 +215,80 @@ public final class ClusterNode {
                 || reply.counter() != counter || !reply.verifies(peer.publicKey(), SignedMessage.RESPONSE)) {
             throw new JoinDeniedException("reply not accepted");
         }
-        String[] f = new String(reply.payload(), StandardCharsets.UTF_8).split("\\|", -1);
+        String text = new String(reply.payload(), StandardCharsets.UTF_8);
+        if (text.startsWith("ok\n")) return text.substring(3);
+        if (text.startsWith("bad-arg\n")) throw new IllegalArgumentException(text.substring(8));
+        if (text.startsWith("bad-state\n")) throw new IllegalStateException(text.substring(10));
+        throw new JoinDeniedException("reply not understood");
+    }
+
+    private static Workload parseWorkload(String line) {
+        String[] f = line.split("\\|", -1);
+        if (f.length != 5) throw new IllegalArgumentException("bad workload");
+        Fields.requireToken(f[0], "workload id");
+        Fields.requireText(f[1], "workload name");
+        Fields.requireText(f[2], "workload image");
+        return new Workload(f[0], f[1], f[2], Long.parseLong(f[3]), WorkloadState.valueOf(f[4]));
+    }
+
+    private static String encode(Workload w) {
+        return w.id() + "|" + w.name() + "|" + w.image() + "|" + w.memBytes() + "|" + w.state();
+    }
+
+    /** As many workloads as fit in one frame, plus the true total. */
+    private static WorkloadList fit(List<Workload> all) {
+        List<Workload> out = new java.util.ArrayList<>();
+        int bytes = 16;
+        for (Workload w : all) {
+            bytes += encode(w).getBytes(StandardCharsets.UTF_8).length + 1;
+            if (bytes > MAX_LIST_BYTES) break;
+            out.add(w);
+        }
+        return new WorkloadList(out, all.size());
+    }
+
+    private static String safe(String message) {
+        String m = message == null ? "refused" : message.replaceAll("[^\\x20-\\x7E]", "?");
+        return m.length() > 200 ? m.substring(0, 200) : m;
+    }
+
+    /** Runs one verified, fresh command from a trusted peer; returns the reply payload. */
+    private String execute(String sender, String payload) {
         try {
-            return new NodeStats(Integer.parseInt(f[0]), Long.parseLong(f[1]), Integer.parseInt(f[2]));
+            String[] f = payload.split("\\|", -1);
+            switch (f[0]) {
+                case STATUS: {
+                    NodeStats s = backend.stats();
+                    return "ok\n" + s.cpuPercent() + "|" + s.memFreeBytes() + "|" + s.batteryPercent();
+                }
+                case "workloads": {
+                    WorkloadList l = fit(backend.list());
+                    StringBuilder sb = new StringBuilder("ok\n").append(l.total());
+                    for (Workload w : l.items()) sb.append('\n').append(encode(w));
+                    return sb.toString();
+                }
+                case "start": {
+                    if (f.length != 4) throw new IllegalArgumentException("malformed start");
+                    long mem = Long.parseLong(f[3]);
+                    checkNewWorkload(f[1], f[2], mem);
+                    Workload w = backend.start(f[1], f[2], mem);
+                    audit.record("cmd.start", w.id() + " " + f[1] + " from " + sender);
+                    return "ok\n" + encode(w);
+                }
+                case "stop": {
+                    if (f.length != 2) throw new IllegalArgumentException("malformed stop");
+                    Fields.requireToken(f[1], "workload id");
+                    backend.stop(f[1]);
+                    audit.record("cmd.stop", f[1] + " from " + sender);
+                    return "ok\n";
+                }
+                default:
+                    throw new IllegalArgumentException("unknown request");
+            }
+        } catch (IllegalStateException e) {
+            return "bad-state\n" + safe(e.getMessage());
         } catch (RuntimeException e) {
-            throw new JoinDeniedException("reply not understood");
+            return "bad-arg\n" + safe(e.getMessage());
         }
     }
 
@@ -165,12 +309,12 @@ public final class ClusterNode {
         if (sender.isEmpty()) return deny("unknown or revoked sender");
         if (!m.recipientNodeId().equals(id.nodeId())) return deny("message for another node");
         if (!m.verifies(sender.get().publicKey(), SignedMessage.REQUEST)) return deny("bad signature");
-        if (!new String(m.payload(), StandardCharsets.UTF_8).equals(STATUS)) return deny("unknown request");
+        String request = new String(m.payload(), StandardCharsets.UTF_8);
+        if (!COMMANDS.contains(request.split("\\|", -1)[0])) return deny("unknown request");
         if (!trusted.accept(m.senderNodeId(), m.counter())) return deny("old counter");
-        NodeStats s = backend.stats();
-        byte[] payload = (s.cpuPercent() + "|" + s.memFreeBytes() + "|" + s.batteryPercent())
-                .getBytes(StandardCharsets.UTF_8);
-        return SignedMessage.sign(id, SignedMessage.RESPONSE, m.senderNodeId(), m.counter(), payload).encode();
+        String reply = execute(m.senderNodeId(), request);
+        return SignedMessage.sign(id, SignedMessage.RESPONSE, m.senderNodeId(), m.counter(),
+                reply.getBytes(StandardCharsets.UTF_8)).encode();
     }
 
     private byte[] deny(String reason) {
