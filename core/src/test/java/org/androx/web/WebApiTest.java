@@ -34,6 +34,7 @@ public class WebApiTest {
     private static MiniHttp.Request get(String path, String query, String cookie) {
         Map<String, String> h = new HashMap<>();
         h.put("host", HOST);
+        if (path.startsWith("/api/")) h.put("x-androx", "1");
         if (cookie != null) h.put("cookie", "androx_session=" + cookie);
         return new MiniHttp.Request("GET", path, query, h, new byte[0]);
     }
@@ -178,5 +179,13 @@ public class WebApiTest {
         Check.throwsIllegalArgument(() -> Form.parse("x=1&x=2"));
         Check.throwsIllegalArgument(() -> Form.parse("novalue"));
         Check.throwsIllegalArgument(() -> Form.parse("a=1&".repeat(40)));
+    }
+
+    public void apiReadsNeedTheCustomHeaderToo() {
+        String t = login();
+        Map<String, String> h = new HashMap<>();
+        h.put("host", HOST);
+        h.put("cookie", "androx_session=" + t);
+        Check.equal(403, api.handle(new MiniHttp.Request("GET", "/api/cluster", "", h, new byte[0])).status());
     }
 }

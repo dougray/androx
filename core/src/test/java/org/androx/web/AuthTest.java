@@ -23,11 +23,11 @@ public class AuthTest {
         Check.isTrue(!c.consume(code), "expired code accepted");
     }
 
-    public void fiveWrongGuessesWipeEveryLiveCode() {
+    public void junkGuessesCannotKillALiveCode() {
         LoginCodes c = new LoginCodes(clock);
         String code = c.issue();
-        for (int i = 0; i < 5; i++) Check.isTrue(!c.consume("WRONGWRONG"), "wrong code accepted");
-        Check.isTrue(!c.consume(code), "code survived brute force");
+        for (int i = 0; i < 500; i++) Check.isTrue(!c.consume("WRONGWRONG"), "wrong code accepted");
+        Check.isTrue(c.consume(code), "an attacker's junk guesses wiped the user's code");
     }
 
     public void codeComparisonIgnoresCaseAndSpaces() {

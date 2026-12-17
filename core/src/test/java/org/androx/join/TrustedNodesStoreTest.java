@@ -73,7 +73,7 @@ public class TrustedNodesStoreTest {
         Files.writeString(dup, "androx-trust v1\n" + line + line);
         Check.throwsIllegalState(() -> TrustedNodes.open(dup));
         Path both = tempFile();
-        Files.writeString(both, "androx-trust v1\n" + line + "revoked " + a.nodeId() + "\n");
+        Files.writeString(both, "androx-trust v1\n" + line + "revoked " + a.nodeId() + " 0\n");
         Check.throwsIllegalState(() -> TrustedNodes.open(both));
     }
 
@@ -101,5 +101,47 @@ public class TrustedNodesStoreTest {
         t.revoke(a.nodeId());
         t.clearRevocation(a.nodeId());
         Check.isTrue(!TrustedNodes.open(f).isRevoked(a.nodeId()), "cleared revocation came back");
+    }
+
+    public void aPeerWithAnAddressTheFileCouldNotReloadIsRefusedUpFront() {
+        NodeIdentity a = NodeIdentity.generate();
+        Check.throwsIllegalArgument(() -> new Peer(a.nodeId(), a.publicKey(), "fe80" + ":0:0:0:1:2:3:4%wlan0:8443"));
+        Check.throwsIllegalArgument(() -> new Peer(a.nodeId(), a.publicKey(), "has space"));
+        Check.throwsIllegalArgument(() -> new Peer(a.nodeId(), a.publicKey(), ""));
+    }
+
+    public void aFailedSaveLeavesMemoryUnchangedSoDiskAndMemoryNeverDisagree() throws IOException {
+        Path dir = Files.createTempDirectory("androx-trust-fail");
+        Path f = dir.resolve("sub").resolve("trust.txt");
+        NodeIdentity a = NodeIdentity.generate();
+        NodeIdentity b = NodeIdentity.generate();
+        TrustedNodes t = TrustedNodes.open(f);
+        t.trust(peerOf(a, "a.local:1"));
+        // break the folder: a plain file now sits where the folder must be
+        Files.delete(f);
+        Files.delete(f.getParent());
+        Files.writeString(f.getParent(), "not a folder");
+        Check.throwsIllegalState(() -> t.trust(peerOf(b, "b.local:2")));
+        Check.isTrue(t.find(b.nodeId()).isEmpty(), "peer trusted in memory although it was not saved");
+        Check.throwsIllegalState(() -> t.revoke(a.nodeId()));
+        Check.isTrue(t.find(a.nodeId()).isPresent() && !t.isRevoked(a.nodeId()), "revoke applied although it was not saved");
+        Check.throwsIllegalState(() -> t.accept(a.nodeId(), 5));
+        Files.delete(f.getParent());
+        Files.createDirectories(f.getParent());
+        Check.isTrue(t.accept(a.nodeId(), 5), "counter was advanced by a failed save");
+    }
+
+    public void aRevokedNodesCounterIsKeptSoOldMessagesStayDeadAfterReTrust() throws IOException {
+        Path f = tempFile();
+        NodeIdentity a = NodeIdentity.generate();
+        TrustedNodes t = TrustedNodes.open(f);
+        t.trust(peerOf(a, "a.local:1"));
+        t.accept(a.nodeId(), 100);
+        t.revoke(a.nodeId());
+        TrustedNodes again = TrustedNodes.open(f);
+        again.clearRevocation(a.nodeId());
+        again.trust(peerOf(a, "a.local:1"));
+        Check.isTrue(!again.accept(a.nodeId(), 100), "pre-revoke message replayable after re-trust");
+        Check.isTrue(again.accept(a.nodeId(), 101), "fresh counter refused");
     }
 }

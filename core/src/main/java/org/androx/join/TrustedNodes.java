@@ -49,21 +49,40 @@ public final class TrustedNodes {
         return t;
     }
 
+    /** Applies a change and saves it; if the save fails the change is undone and the failure is thrown. */
+    private void commit(Runnable change) {
+        TreeMap<String, Peer> p0 = new TreeMap<>(peers);
+        Set<String> r0 = new HashSet<>(revoked);
+        Map<String, Long> l0 = new HashMap<>(lastSeen);
+        change.run();
+        try {
+            save();
+        } catch (RuntimeException e) {
+            peers.clear();
+            peers.putAll(p0);
+            revoked.clear();
+            revoked.addAll(r0);
+            lastSeen.clear();
+            lastSeen.putAll(l0);
+            throw e;
+        }
+    }
+
     public synchronized void trust(Peer p) {
         if (revoked.contains(p.nodeId())) throw new IllegalStateException("node is revoked: " + p.nodeId());
-        peers.put(p.nodeId(), p);
-        save();
+        commit(() -> peers.put(p.nodeId(), p));
     }
 
     public synchronized Optional<Peer> find(String nodeId) {
         return Optional.ofNullable(peers.get(nodeId));
     }
 
+    /** Removes trust and bans the id. Its highest counter is kept so old messages stay dead if it is ever re-trusted. */
     public synchronized void revoke(String nodeId) {
-        peers.remove(nodeId);
-        lastSeen.remove(nodeId);
-        revoked.add(nodeId);
-        save();
+        commit(() -> {
+            peers.remove(nodeId);
+            revoked.add(nodeId);
+        });
     }
 
     public synchronized boolean isRevoked(String nodeId) {
@@ -71,8 +90,7 @@ public final class TrustedNodes {
     }
 
     public synchronized void clearRevocation(String nodeId) {
-        revoked.remove(nodeId);
-        save();
+        commit(() -> revoked.remove(nodeId));
     }
 
     public synchronized List<Peer> peers() {
@@ -84,8 +102,7 @@ public final class TrustedNodes {
         if (!peers.containsKey(nodeId)) return false;
         long seen = lastSeen.getOrDefault(nodeId, 0L);
         if (counter <= seen) return false;
-        lastSeen.put(nodeId, counter);
-        save();
+        commit(() -> lastSeen.put(nodeId, counter));
         return true;
     }
 
@@ -97,7 +114,7 @@ public final class TrustedNodes {
             lines.add("peer " + p.nodeId() + " " + Base64.getEncoder().encodeToString(p.publicKey()) + " "
                     + p.address() + " " + lastSeen.getOrDefault(p.nodeId(), 0L));
         }
-        for (String r : new java.util.TreeSet<>(revoked)) lines.add("revoked " + r);
+        for (String r : new java.util.TreeSet<>(revoked)) lines.add("revoked " + r + " " + lastSeen.getOrDefault(r, 0L));
         Path dir = file.toAbsolutePath().getParent();
         Path tmp = null;
         try {
@@ -109,8 +126,16 @@ public final class TrustedNodes {
                 tmp = Files.createTempFile(dir, ".androx-trust-", ".tmp");
             }
             Files.write(tmp, lines, StandardCharsets.UTF_8);
+            try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(tmp, java.nio.file.StandardOpenOption.WRITE)) {
+                ch.force(true); // on disk before it replaces the old file
+            }
             Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             tmp = null;
+            try (java.nio.channels.FileChannel d = java.nio.channels.FileChannel.open(dir, java.nio.file.StandardOpenOption.READ)) {
+                d.force(true); // the rename itself, where the platform allows it
+            } catch (IOException | UnsupportedOperationException ignored) {
+                // some platforms cannot sync a folder; the file itself is already synced
+            }
         } catch (IOException e) {
             throw new IllegalStateException("cannot save trust list", e);
         } finally {
@@ -143,9 +168,12 @@ public final class TrustedNodes {
                     if (seen < 0) throw bad("counter");
                     if (peers.put(f[1], new Peer(f[1], key, f[3])) != null) throw bad("duplicate peer");
                     lastSeen.put(f[1], seen);
-                } else if (f.length == 2 && f[0].equals("revoked")) {
+                } else if (f.length == 3 && f[0].equals("revoked")) {
                     if (!f[1].matches("[0-9a-f]{64}")) throw bad("revoked id");
                     if (!revoked.add(f[1])) throw bad("duplicate revocation");
+                    long seen = Long.parseLong(f[2]);
+                    if (seen < 0) throw bad("counter");
+                    lastSeen.put(f[1], seen);
                 } else {
                     throw bad("line");
                 }
