@@ -3,6 +3,9 @@
 # No Gradle. The debug signing key is generated once in ~/.androx and never committed.
 set -euo pipefail
 cd "$(dirname "$0")"
+# DEBUG build (default) is debuggable and logs the pairing code for the two-emulator check.
+# RELEASE=1 builds without the debuggable flag: no pairing-code log, no run-as.
+DEBUG_FLAG="--debug-mode"; [ "${RELEASE:-0}" = 1 ] && DEBUG_FLAG=""
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/homebrew/share/android-commandlinetools}}"
 BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
 PLATFORM="$SDK/platforms/android-36"
@@ -15,7 +18,7 @@ rm -rf build
 mkdir -p build/gen build/classes build/dex
 
 "$BT/aapt2" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml \
-  --min-sdk-version 33 --target-sdk-version 36 --debug-mode --java build/gen \
+  --min-sdk-version 33 --target-sdk-version 36 $DEBUG_FLAG --java build/gen \
   $( [ -d res ] && echo "-R build/res.zip" )
 
 find ../core/src/main/java src build/gen -name '*.java' > build/sources.txt
