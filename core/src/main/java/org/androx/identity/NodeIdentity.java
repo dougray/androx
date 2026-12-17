@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -84,23 +85,37 @@ public final class NodeIdentity {
         }
     }
 
-    /** Writes the identity with owner-only permissions where the OS supports it. */
+    /**
+     * Writes the identity to a private temp file in the same folder, then moves
+     * it into place atomically, so a failed save never destroys an existing identity.
+     */
     public void save(Path file) {
         List<String> lines = List.of(
                 HEADER,
                 Base64.getEncoder().encodeToString(privateKey.getEncoded()),
                 Base64.getEncoder().encodeToString(publicKeyBytes));
+        Path dir = file.toAbsolutePath().getParent();
+        Path tmp = null;
         try {
-            Files.deleteIfExists(file);
             try {
-                Files.createFile(file, PosixFilePermissions.asFileAttribute(
+                tmp = Files.createTempFile(dir, ".androx-id-", ".tmp", PosixFilePermissions.asFileAttribute(
                         PosixFilePermissions.fromString("rw-------")));
             } catch (UnsupportedOperationException e) {
-                Files.createFile(file);
+                tmp = Files.createTempFile(dir, ".androx-id-", ".tmp");
             }
-            Files.write(file, lines, StandardCharsets.UTF_8);
+            Files.write(tmp, lines, StandardCharsets.UTF_8);
+            Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            tmp = null;
         } catch (IOException e) {
             throw new IllegalStateException("cannot save identity", e);
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    // best effort: the temp file holds a private key, so we tried
+                }
+            }
         }
     }
 
@@ -114,6 +129,10 @@ public final class NodeIdentity {
             byte[] priv = Base64.getDecoder().decode(lines.get(1));
             byte[] pub = Base64.getDecoder().decode(lines.get(2));
             PrivateKey sk = KeyFactory.getInstance(ALG).generatePrivate(new PKCS8EncodedKeySpec(priv));
+            PublicKey pk = KeyFactory.getInstance(ALG).generatePublic(new X509EncodedKeySpec(pub));
+            if (!java.util.Arrays.equals(pk.getEncoded(), pub)) {
+                throw new IllegalArgumentException("public key is not in canonical form");
+            }
             NodeIdentity id = new NodeIdentity(sk, pub);
             byte[] challenge = new byte[32];
             new SecureRandom().nextBytes(challenge);

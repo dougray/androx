@@ -68,4 +68,25 @@ public class NodeIdentityTest {
         NodeIdentity.generate().save(f);
         return f;
     }
+
+    public void loadRejectsNonCanonicalPublicKey() throws IOException {
+        Path f = saved();
+        List<String> lines = Files.readAllLines(f);
+        byte[] pub = Base64.getDecoder().decode(lines.get(2));
+        lines.set(2, Base64.getEncoder().encodeToString(java.util.Arrays.copyOf(pub, pub.length + 2)));
+        Files.write(f, lines);
+        Check.throwsIllegalArgument(() -> NodeIdentity.load(f));
+    }
+
+    public void saveOverwritesAtomicallyAndLeavesNoTempFiles() throws IOException {
+        Path dir = Files.createTempDirectory("androx-id-dir");
+        Path f = dir.resolve("id.txt");
+        NodeIdentity.generate().save(f);
+        NodeIdentity b = NodeIdentity.generate();
+        b.save(f);
+        Check.equal(b.nodeId(), NodeIdentity.load(f).nodeId());
+        try (var s = Files.list(dir)) {
+            Check.equal(1L, s.count());
+        }
+    }
 }

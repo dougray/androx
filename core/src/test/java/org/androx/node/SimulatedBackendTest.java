@@ -1,6 +1,7 @@
 package org.androx.node;
 
 import java.util.List;
+import org.androx.cluster.ClusterState;
 import org.androx.testing.Check;
 
 public class SimulatedBackendTest {
@@ -85,5 +86,19 @@ public class SimulatedBackendTest {
         SimulatedBackend n = node();
         n.start("a", "img", GB);
         Check.throwsUnsupported(() -> n.list().clear());
+    }
+
+    public void startRejectsNamesAndImagesTheExporterRefuses() {
+        Check.throwsIllegalArgument(() -> node().start("a|b", "img", GB));
+        Check.throwsIllegalArgument(() -> node().start("a\nb", "img", GB));
+        Check.throwsIllegalArgument(() -> node().start("a", null, GB));
+        Check.throwsIllegalArgument(() -> node().start("a", "i|mg", GB));
+    }
+
+    public void everyListedWorkloadCanBeExported() {
+        SimulatedBackend n = node();
+        n.start("web", "img/web", GB);
+        n.stop(n.start("old", "img/old", GB).id());
+        Check.equal(2, ClusterState.empty().withNode("n1", n.list()).nodes().get("n1").size());
     }
 }

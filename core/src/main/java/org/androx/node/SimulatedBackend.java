@@ -30,7 +30,8 @@ public final class SimulatedBackend implements NodeBackend {
 
     @Override
     public Workload start(String name, String image, long memBytes) {
-        if (name == null || name.isBlank()) throw new IllegalArgumentException("name required");
+        Fields.requireText(name, "workload name");
+        Fields.requireText(image, "workload image");
         if (memBytes <= 0) throw new IllegalArgumentException("memBytes must be positive");
         for (Workload w : workloads) {
             if (w.state() == WorkloadState.RUNNING && w.name().equals(name)) {
