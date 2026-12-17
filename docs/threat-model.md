@@ -1,6 +1,6 @@
 # Androx threat model, v1
 
-Status: written before milestone 2 (discovery and join), per the design doc.
+Status: v2, updated for milestone 2A (pairing and join protocol, simulated network).
 Update at every milestone. Controls marked "planned" do not exist yet.
 
 ## Assets
@@ -23,7 +23,16 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 | Tampered update or build | Ships a bad node agent | Signed releases; updates verified before install; CI scans (secrets, identifiers, dependencies, CodeQL) |
 | Malformed or hostile input | Crashes a node or corrupts state | Strict parsing: key files and cluster state are rejected whole, never partially loaded (built and tested) |
 
-## Built so far (milestone 1)
+## Built in milestone 2A (pure-Java core, in-memory network only)
+
+- One-time pairing codes (10 characters, 50 bits, short expiry, wiped after too many failed attempts). The code is never sent: both sides prove they know it with HMAC-SHA256 bound to their key and a nonce, so pairing is mutual.
+- Each side also signs with its Ed25519 identity; the responder checks the signature before it touches the pairing code, so forged requests cannot burn attempts.
+- Replayed join requests are refused; a revoked node id cannot rejoin even with a fresh code until an admin clears it.
+- Every message after pairing is signed, addressed to one recipient and carries a per-sender counter: unknown, revoked, mis-addressed, tampered and replayed messages get a generic denial and an audit entry.
+- An append-only audit log records joins, denials, and revocations without recording codes or proofs.
+- All parsing is strict and size-limited; malformed input never throws to the sender.
+
+## Built in milestone 1
 
 - Ed25519 node identity from the platform provider; key files refuse truncation,
   version mismatch and key mismatch; saved with owner-only permissions where supported.
@@ -31,6 +40,12 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 - No third-party code in the build or in CI.
 
 ## Residual risks and unknowns until real hardware
+
+- Offline guessing: someone who records a pairing exchange can try all 50-bit codes offline. The code expires in minutes and a real password-authenticated key exchange would need crypto we would have to write ourselves, so we accept this for now. Revisit before release.
+- Trust list is not yet copied to third nodes: a node trusts only the nodes it paired with directly. Replication and quorum are milestone 3.
+- The in-memory network proves logic, not transport security: encryption of node traffic on real sockets (and a VPN) is still planned.
+- Messages after pairing are signed but not encrypted yet.
+- The audit log lives in memory only; persistence and tamper evidence are planned.
 
 - How AVF's Linux VM exposes control and how strong its isolation is on each phone.
 - Behaviour on GrapheneOS versus stock Android, including network and sensor toggles.
