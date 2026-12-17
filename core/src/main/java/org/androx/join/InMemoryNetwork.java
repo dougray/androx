@@ -22,6 +22,11 @@ public final class InMemoryNetwork implements Network {
         return e;
     }
 
+    /** Simulates a node going offline. */
+    public synchronized void unregister(String address) {
+        endpoints.remove(address);
+    }
+
     @Override
     public synchronized void close() {
         endpoints.clear();
