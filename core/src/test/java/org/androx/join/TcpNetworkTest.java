@@ -183,4 +183,23 @@ public class TcpNetworkTest {
             net.close();
         }
     }
+
+    public void aSourceThatConnectsTooOftenIsCutOffBeforeAnythingIsRead() throws Exception {
+        TcpNetwork net = new TcpNetwork(8, 1000, null, 3, 60_000);
+        try {
+            String addr = net.register("127.0.0.1:0", req -> req);
+            int answered = 0;
+            for (int i = 0; i < 6; i++) {
+                try {
+                    net.connect(addr).request(bytes("x"));
+                    answered++;
+                } catch (IllegalStateException refused) {
+                    // over the limit
+                }
+            }
+            Check.equal(3, answered);
+        } finally {
+            net.close();
+        }
+    }
 }

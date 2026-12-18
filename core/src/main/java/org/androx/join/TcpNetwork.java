@@ -26,9 +26,12 @@ import org.androx.identity.NodeTls;
  * plain (signed by the protocol but not encrypted), which only tests use.
  */
 public final class TcpNetwork implements Network {
+    private static final int DEFAULT_PER_SOURCE = 120; // generous: a node polls a few peers every few seconds
+    private static final long DEFAULT_WINDOW_MILLIS = 10_000;
     private final Semaphore permits;
     private final int ioTimeoutMillis;
     private final NodeTls tls;
+    private final SourceLimiter limiter;
     private final List<ServerSocket> servers = new CopyOnWriteArrayList<>();
     private final java.util.Set<Socket> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final ExecutorService workers = Executors.newCachedThreadPool(daemon("androx-tcp"));
@@ -40,10 +43,18 @@ public final class TcpNetwork implements Network {
 
     /** @param tls when not null, every connection (in and out) is TLS 1.3 */
     public TcpNetwork(int maxConnections, int ioTimeoutMillis, NodeTls tls) {
+        this(maxConnections, ioTimeoutMillis, tls, DEFAULT_PER_SOURCE, DEFAULT_WINDOW_MILLIS);
+    }
+
+    /**
+     * @param perSource most connections one source address may open per window; more are closed before anything is read
+     */
+    public TcpNetwork(int maxConnections, int ioTimeoutMillis, NodeTls tls, int perSource, long windowMillis) {
         if (maxConnections < 1 || ioTimeoutMillis < 1) throw new IllegalArgumentException("limits must be positive");
         this.permits = new Semaphore(maxConnections);
         this.ioTimeoutMillis = ioTimeoutMillis;
         this.tls = tls;
+        this.limiter = new SourceLimiter(java.time.Clock.systemUTC(), perSource, windowMillis, 1024);
     }
 
     @Override
@@ -109,6 +120,10 @@ public final class TcpNetwork implements Network {
                 s = ss.accept();
             } catch (IOException e) {
                 return;
+            }
+            if (!limiter.allow(String.valueOf(s.getInetAddress()))) {
+                closeQuietly(s); // too many connections from this source: dropped before any work is done
+                continue;
             }
             if (!permits.tryAcquire()) {
                 closeQuietly(s);
