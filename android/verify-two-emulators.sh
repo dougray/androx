@@ -69,6 +69,7 @@ sleep 6
 # Learn A's port and fingerprint from its log, expose the port on the host.
 LINE_A="$("$ADB" -s "$A" logcat -d -s androx-node:I | grep 'listening on' | tail -1)"
 [ -n "$LINE_A" ] || fail "node A did not start"
+echo "$LINE_A" | grep -q 'tls=1.3' || { echo "FAIL: node A is not using TLS: $LINE_A"; exit 1; }
 GUEST_PORT="$(echo "$LINE_A" | sed -E 's/.*listening on [^ ]+:([0-9]+) .*/\1/')"
 FP_A="$(echo "$LINE_A" | sed -E 's/.*fingerprint //')"
 # The redirect lands on the guest's default emulator address, which is not the Wi-Fi address, but a node listens only on its LAN address (by design),

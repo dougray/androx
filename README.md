@@ -42,7 +42,8 @@ A new node joins a cluster only when someone approves it with a one-time code.
    match the other phone?". Nothing is trusted on the new node's side until a
    person confirms.
 
-This runs over real TCP between Android nodes (signed, not yet encrypted).
+This runs over real TCP between Android nodes. Since milestone 4 every connection
+is TLS 1.3 and pinned: a node only talks to the key it was paired with.
 
 ## Build and try the Android app
 
@@ -60,8 +61,20 @@ The node serves a small web UI (nodes, resource graphs, start/stop workloads).
 By default it listens on **this phone only** (`http://127.0.0.1:8080`). In the app,
 tap "Show web login code" and type the one-time code into the page. To open it from
 a laptop, the app has an explicit "Allow other devices on this network" switch;
-that traffic is **not encrypted** until the VPN/TLS milestone, so only use it on a
+that web traffic is **not encrypted** (node-to-node traffic is), so only use it on a
 network you trust. Workloads and graphs are simulated for now.
+
+## Encrypted channel and network choice
+
+Node-to-node traffic is TLS 1.3 from the platform, with no extra libraries. Each node's
+certificate is made from its own identity key and each node pins the key of the peer it
+paired with, so there are no certificate authorities. The app's "Change node network"
+button picks where the node listens: **Wi-Fi / Ethernet** (default), **VPN** (a VPN app
+you run, such as Tailscale or WireGuard; Androx does not bundle one) or **Mobile data**
+(opt-in; may cost money and carriers usually block incoming connections). It never
+switches networks by itself; with no address on the chosen network the node is
+reachable on this phone only. Over a VPN or mobile data, nodes are paired by typing
+`host:port` because local discovery works on the local network only.
 
 ## Licence
 
