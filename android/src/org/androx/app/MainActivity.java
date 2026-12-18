@@ -150,6 +150,14 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    private static String modeLabel(org.androx.join.NetworkMode m) {
+        switch (m) {
+            case VPN: return "VPN";
+            case MOBILE: return "Mobile data";
+            default: return "Wi-Fi / Ethernet";
+        }
+    }
+
     private final Runnable refresh = new Runnable() {
         @Override
         public void run() {
@@ -202,6 +210,25 @@ public class MainActivity extends Activity {
                 out.addView(button(lan ? "Stop allowing other devices" : "Allow other devices on this network (unencrypted)", v -> {
                     prefs.edit().putBoolean(NodeService.PREF_WEB_LAN, !lan).apply();
                     webCode = null;
+                    stopService(new Intent(MainActivity.this, NodeService.class));
+                    handler.postDelayed(() -> startForegroundService(new Intent(MainActivity.this, NodeService.class)), 1000);
+                }));
+                org.androx.join.NetworkMode mode = org.androx.join.NetworkMode.fromName(prefs.getString(NodeService.PREF_NET_MODE, null));
+                boolean loopbackOnly = node.address().startsWith("127.");
+                out.addView(label("Node network: " + modeLabel(mode)
+                        + (loopbackOnly ? "\nNo address on that network, so this node is reachable on this phone only."
+                                : "\nNode traffic is encrypted (TLS 1.3) and pinned to each paired node.")
+                        + (mode == org.androx.join.NetworkMode.MOBILE
+                                ? "\nMobile data may cost money, and carriers usually block incoming connections."
+                                : mode == org.androx.join.NetworkMode.VPN
+                                        ? "\nUse a VPN app you trust (for example Tailscale). Nodes are found by typing host:port."
+                                        : "")));
+                out.addView(button("Change node network", v -> {
+                    org.androx.join.NetworkMode[] all = org.androx.join.NetworkMode.values();
+                    org.androx.join.NetworkMode next = all[(mode.ordinal() + 1) % all.length];
+                    prefs.edit().putString(NodeService.PREF_NET_MODE, next.name()).apply();
+                    webCode = null;
+                    pairingCode = null;
                     stopService(new Intent(MainActivity.this, NodeService.class));
                     handler.postDelayed(() -> startForegroundService(new Intent(MainActivity.this, NodeService.class)), 1000);
                 }));

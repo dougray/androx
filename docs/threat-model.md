@@ -1,4 +1,4 @@
-# Androx threat model, v4
+# Androx threat model, v5
 
 Status: v2, updated for milestone 2A (pairing and join protocol, simulated network).
 Update at every milestone. Controls marked "planned" do not exist yet.
@@ -23,9 +23,21 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 | Tampered update or build | Ships a bad node agent | Signed releases; updates verified before install; CI scans (secrets, identifiers, dependencies, CodeQL) |
 | Malformed or hostile input | Crashes a node or corrupts state | Strict parsing: key files and cluster state are rejected whole, never partially loaded (built and tested) |
 
+## Built in milestone 4 (encrypted node channel, network choice)
+
+- **Node traffic is now encrypted.** Every connection between nodes is TLS 1.3 from the platform (JSSE/Conscrypt, no libraries). Each node's certificate is self-signed for its identity key, so the TLS peer is the node id. A node connecting to a paired peer requires the peer's key to hash to the stored node id and **fails closed** otherwise (an impostor on a paired address is refused before any request is sent; tested). An eavesdropper now sees only that two phones talk, their addresses, sizes and timing.
+- **First pairing is the exception:** nothing is pinned yet, so the joiner accepts any well-formed certificate. The channel is encrypted but the other end is not yet known to be the right phone; that step is authenticated by the one-time code proof and the human fingerprint check, unchanged. An active attacker on the network can read the pairing exchange (public keys and proofs, no secrets) but cannot complete it without the code.
+- **Pins are by address.** The pin is looked up by the address stored for the peer. If a peer's address changes (for example a new DHCP lease) connections fail closed until it is paired again; nothing falls back to an unpinned connection to a paired peer.
+- **No plain fallback** in the Android app. The plain TCP transport exists in core for tests only.
+- **Keystore key:** the identity key signs the TLS handshake inside the Keystore and never leaves it. Keys made before this milestone cannot (they lacked the no-digest permission), so the app refuses to start with one and tells the user to clear app data; it never silently makes a new identity. Pre-release only.
+- **Network choice:** the user picks Wi-Fi/Ethernet (default), a VPN interface (tun, wg, tailscale; private or the 100.64/10 shared range) or mobile data. There is no "any": a mode never uses another mode's interface, and with no address on the chosen network the node listens on loopback only. Public and loopback addresses are never chosen. Mobile data is opt-in with a cost and reachability warning.
+- **VPN:** Androx does not include one. A VPN app the user runs (Tailscale, WireGuard) provides the network; Androx listens on its interface and is encrypted on top of it. Peers over a VPN are added by typing host:port (mDNS discovery works on the local network only).
+- **Still not encrypted:** the web UI on the LAN opt-in (HTTP), and the web UI's loopback traffic (it never leaves the phone). Certificate rotation is not built: the certificate lives as long as the identity.
+- **Residual:** TLS does not hide traffic metadata, and a compromised paired node can still command its peers (one trust domain).
+
 ## Built in milestone 3 (web UI, remote commands, persistence)
 
-- **Web UI exposure:** listens on loopback only by default. "Allow other devices" binds it to the Wi-Fi/LAN address only (never cellular, never a wildcard) and shows a warning, because HTTP is **not encrypted**: on that network an eavesdropper can read the page and steal the session cookie. Use only on a trusted network until TLS/VPN (milestone 4).
+- **Web UI exposure:** listens on loopback only by default. "Allow other devices" binds it to the Wi-Fi/LAN address only (never cellular, never a wildcard) and shows a warning, because HTTP is **not encrypted**: on that network an eavesdropper can read the page and steal the session cookie. Use only on a trusted network; milestone 4 encrypted node traffic but not the web UI.
 - **Login:** one-time 10-character code shown on the phone (2 minutes, at most 4 live; wrong guesses are deliberately not punished, because wiping codes would let anyone who can reach the port lock the owner out, and 31^10 codes make guessing hopeless). Sessions are 256-bit random tokens (only their hash is kept), HttpOnly + SameSite=Strict, 15 minutes idle / 1 hour absolute, at most 8, with logout.
 - **Browser attacks:** `Host` must match a bound address (DNS rebinding); every API request (GET too) needs `X-Androx: 1`, and POSTs also need a same-origin `Origin` and `X-Androx: 1` (CSRF); strict CSP with no inline script, no external resources, `nosniff`, `no-store`, `no-referrer`, `X-Frame-Options: DENY`; the page script only uses `textContent` (a test forbids `innerHTML`); JSON output escapes `<`, `>`, `&` and control characters.
 - **Our own HTTP parser:** GET/POST only, 8 KB headers, 4 KB body, per-read timeout, overall deadline, 8-connection cap, no chunking or keep-alive. Requests to one peer are sent one at a time so their counters arrive in order. Remaining risk: a LAN neighbour (when the LAN switch is on) can hold the 8 connections for a few seconds at a time; the loopback default avoids this.
@@ -37,7 +49,7 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 
 ## Built in milestone 2B (real TCP, Android app)
 
-- Transport: length-prefixed frames (max 4096 bytes) over TCP with a connection cap, per-read timeout and an overall deadline. Messages are **signed but not encrypted**: an eavesdropper on the same network can read statuses and see who talks to whom; they cannot forge or replay them.
+- Transport: length-prefixed frames (max 4096 bytes) over TCP with a connection cap, per-read timeout and an overall deadline. Messages were **signed but not encrypted** at this milestone (encrypted since milestone 4): an eavesdropper on the same network can read statuses and see who talks to whom; they cannot forge or replay them.
 - Fingerprint confirmation is built: the joiner trusts a responder only after a person compares the fingerprints. This stops someone who knows the code from impersonating the real responder, if the person actually compares them. It does **not** close the fake-responder attack below (there the fake answers "denied", so no fingerprint is shown, and the attacker later joins the real node), and the responder side still trusts a joiner on the code alone: a person who sees the code on screen can pair first, and Decline on the joiner does not un-trust it on the responder. Revoke on the responder is the remedy.
 - Identity key storage: on Android the key is generated inside the hardware-backed Keystore and cannot be read by the app or copied off the phone; JVM and headless nodes use an owner-only key file that refuses corruption instead of regenerating.
 - Foreground service exposure: the node listens on one TCP port, bound to the Wi-Fi/Ethernet private address only (never cellular, never a wildcard). Anything on that LAN can open connections and try pairing codes; the attempt limit, 2-minute code life and generic denials are the defence. The service runs only while the app's node is started and the user can stop it from the app.
@@ -68,8 +80,7 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 
 - Offline guessing by a fake responder: the realistic attack is an active one. A fake node (for example one advertised through local discovery) collects the joiner's proof, answers "denied" so the real code stays live, brute-forces the 50-bit code offline, then pairs with the real cluster as itself. Mitigations so far: a 2-minute code lifetime and `cancelPairingCodes()`, which the user should use after any failed join they do not understand. Fingerprint confirmation now exists (milestone 2B). Still to consider: a password-authenticated key exchange if we are willing to write that crypto ourselves.
 - Trust list is not yet copied to third nodes: a node trusts only the nodes it paired with directly. Replication and quorum are milestone 3.
-- Encryption of node traffic on real sockets (and a VPN) is still planned; see milestone 2B above.
-- Messages after pairing are signed but not encrypted yet.
+- Node traffic is encrypted since milestone 4 (see above); the web UI over HTTP on the LAN opt-in is not.
 - The audit log lives in memory only and keeps the newest 10,000 events (older ones are dropped and counted) so spam cannot exhaust memory; persistence, coalescing repeated denials and tamper evidence are planned.
 - Peers are identified by node id; the address a joiner gives is only a routing hint. It is restricted to host/port characters, and a join claiming an address another trusted peer already uses is refused. Nothing yet proves a peer actually controls its address.
 

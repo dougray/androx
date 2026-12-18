@@ -44,6 +44,7 @@ public class NodeService extends Service {
     private static MiniHttp webLan;
     private static String webLanAddress;
     static final String PREF_WEB_LAN = "web_lan";
+    static final String PREF_NET_MODE = "net_mode";
     private static final int WEB_PORT = 8080;
 
     /** The running node, or null if the service is not running. */
@@ -98,8 +99,15 @@ public class NodeService extends Service {
     private void startNode() {
         try {
             NodeIdentity id = KeystoreIdentity.loadOrCreate();
-            String ip = LanAddress.choose(lanInterfaces()).orElse("127.0.0.1");
-            TcpNetwork net = new TcpNetwork(32, 5000);
+            org.androx.join.NetworkMode mode = org.androx.join.NetworkMode.fromName(
+                    getSharedPreferences("androx", MODE_PRIVATE).getString(PREF_NET_MODE, null));
+            // The chosen network only: no address there means loopback (this phone only), never another network.
+            String ip = LanAddress.choose(lanInterfaces(), mode).orElse("127.0.0.1");
+            // Every node-to-node connection is TLS 1.3, pinned to the node id of the peer paired at that address.
+            java.util.concurrent.atomic.AtomicReference<ClusterNode> self = new java.util.concurrent.atomic.AtomicReference<>();
+            org.androx.identity.NodeTls tls = new org.androx.identity.NodeTls(id, Clock.systemUTC(),
+                    a -> self.get() == null ? null : self.get().pinnedNodeId(a));
+            TcpNetwork net = new TcpNetwork(32, 5000, tls);
             java.nio.file.Path trustFile = new java.io.File(getFilesDir(), "trust.txt").toPath();
             ClusterNode created;
             try {
@@ -107,10 +115,11 @@ public class NodeService extends Service {
             } catch (IllegalStateException portBusy) {
                 created = new ClusterNode(ip + ":0", id, new DeviceBackend(this), Clock.systemUTC(), net, trustFile);
             }
+            self.set(created);
             network = net;
             node = created;
             startWeb(created, ip);
-            Log.i(TAG, "listening on " + created.address() + " fingerprint " + created.fingerprint());
+            Log.i(TAG, "listening on " + created.address() + " tls=1.3 mode=" + mode + " fingerprint " + created.fingerprint());
         } catch (Exception e) {
             Log.e(TAG, "could not start node", e);
             stopSelf();
