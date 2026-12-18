@@ -72,6 +72,11 @@ public final class TrustedNodes {
 
     public synchronized void trust(Peer p) {
         if (revoked.contains(p.nodeId())) throw new IllegalStateException("node is revoked: " + p.nodeId());
+        for (Peer other : peers.values()) {
+            if (!other.nodeId().equals(p.nodeId()) && other.address().equals(p.address())) {
+                throw new IllegalStateException("another trusted node already uses the address " + p.address());
+            }
+        }
         commit(() -> peers.put(p.nodeId(), p));
     }
 
@@ -181,6 +186,8 @@ public final class TrustedNodes {
                 }
             }
             for (String id : revoked) if (peers.containsKey(id)) throw bad("peer is also revoked");
+            Set<String> addresses = new HashSet<>();
+            for (Peer p : peers.values()) if (!addresses.add(p.address())) throw bad("two peers share an address");
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("trust list " + file + " is corrupt; refusing to continue", e);
         }

@@ -146,4 +146,22 @@ public class TrustedNodesStoreTest {
         Check.isTrue(!again.accept(a.nodeId(), 100), "pre-revoke message replayable after re-trust");
         Check.isTrue(again.accept(a.nodeId(), 101), "fresh counter refused");
     }
+
+    public void twoPeersCannotShareOneAddress() throws IOException {
+        Path f = tempFile();
+        NodeIdentity a = NodeIdentity.generate();
+        NodeIdentity b = NodeIdentity.generate();
+        TrustedNodes t = TrustedNodes.open(f);
+        t.trust(peerOf(a, "same.local:1"));
+        Check.throwsIllegalState(() -> t.trust(peerOf(b, "same.local:1")));
+        Check.isTrue(t.find(b.nodeId()).isEmpty(), "second peer was trusted at a taken address");
+        t.trust(peerOf(a, "same.local:1")); // the same node may be trusted again
+        // and a file that already holds two peers at one address is treated as corrupt
+        Path bad = tempFile();
+        String keyA = java.util.Base64.getEncoder().encodeToString(a.publicKey());
+        String keyB = java.util.Base64.getEncoder().encodeToString(b.publicKey());
+        Files.writeString(bad, "androx-trust v1\npeer " + a.nodeId() + " " + keyA + " same.local:1 0\npeer "
+                + b.nodeId() + " " + keyB + " same.local:1 0\n");
+        Check.throwsIllegalState(() -> TrustedNodes.open(bad));
+    }
 }

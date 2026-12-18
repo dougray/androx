@@ -150,10 +150,37 @@ public class TcpNetworkTest {
         }
     }
 
+    public void unreachableErrorDoesNotLeakInternalExceptionDetail() {
+        TcpNetwork net = new TcpNetwork(4, 500);
+        try {
+            net.connect("127.0.0.1:1").request(bytes("x"));
+            throw new AssertionError("connected to a closed port");
+        } catch (IllegalStateException e) {
+            Check.isTrue(!e.getMessage().contains("Exception"), "message leaks internals: " + e.getMessage());
+            Check.isTrue(e.getMessage().contains("127.0.0.1:1"), "message should name the address: " + e.getMessage());
+        } finally {
+            net.close();
+        }
+    }
+
     public void badAddressRejected() {
         TcpNetwork net = new TcpNetwork(4, 500);
         Check.throwsIllegalArgument(() -> net.connect("no-port"));
         Check.throwsIllegalArgument(() -> net.connect("host:notaport"));
         net.close();
+    }
+
+    public void closingTheNetworkCutsInFlightConnectionsAtOnce() throws Exception {
+        TcpNetwork net = new TcpNetwork(4, 20_000);
+        String addr = net.register("127.0.0.1:0", req -> req);
+        try (Socket c = new Socket("127.0.0.1", portOf(addr))) {
+            c.getOutputStream().write(new byte[] {0, 0}); // half a frame header, then silence
+            c.getOutputStream().flush();
+            Thread.sleep(200);
+            net.close();
+            Check.isTrue(closedByServer(c, 2000), "an in-flight connection survived close()");
+        } finally {
+            net.close();
+        }
     }
 }
