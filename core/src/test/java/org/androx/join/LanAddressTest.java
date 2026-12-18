@@ -43,4 +43,38 @@ public class LanAddressTest {
         Check.isTrue(LanAddress.choose(ifaces("wlan0", ip(172, 15, 0, 5))).isEmpty(), "172.15 is not private");
         Check.equal(ip(10, 0, 2, 16), LanAddress.choose(ifaces("wlan0", ip(10, 0, 2, 16))).orElseThrow());
     }
+
+    public void vpnModeUsesTheVpnInterfaceAndAcceptsTheTailscaleRange() {
+        Map<String, List<String>> m = ifaces("wlan0", ip(192, 168, 1, 20), "tun0", ip(100, 101, 102, 103));
+        Check.equal(ip(100, 101, 102, 103), LanAddress.choose(m, NetworkMode.VPN).orElseThrow());
+        Check.equal(ip(10, 9, 8, 7), LanAddress.choose(ifaces("wg0", ip(10, 9, 8, 7)), NetworkMode.VPN).orElseThrow());
+        Check.equal(ip(100, 64, 0, 1), LanAddress.choose(ifaces("tailscale0", ip(100, 64, 0, 1)), NetworkMode.VPN).orElseThrow());
+        Check.isTrue(LanAddress.choose(ifaces("tun0", ip(100, 128, 0, 1)), NetworkMode.VPN).isEmpty(), "100.128 is not the shared range");
+        Check.isTrue(LanAddress.choose(ifaces("tun0", ip(100, 63, 0, 1)), NetworkMode.VPN).isEmpty(), "100.63 is not the shared range");
+    }
+
+    public void eachModeOnlyLooksAtItsOwnInterfacesAndNeverFallsBack() {
+        Map<String, List<String>> m = ifaces("wlan0", ip(192, 168, 1, 20), "tun0", ip(100, 101, 102, 103), "rmnet_data0", ip(10, 64, 1, 2));
+        Check.equal(ip(192, 168, 1, 20), LanAddress.choose(m, NetworkMode.WIFI).orElseThrow());
+        Check.equal(ip(100, 101, 102, 103), LanAddress.choose(m, NetworkMode.VPN).orElseThrow());
+        Check.equal(ip(10, 64, 1, 2), LanAddress.choose(m, NetworkMode.MOBILE).orElseThrow());
+        Check.isTrue(LanAddress.choose(ifaces("wlan0", ip(192, 168, 1, 20)), NetworkMode.VPN).isEmpty(), "VPN mode fell back to Wi-Fi");
+        Check.isTrue(LanAddress.choose(ifaces("wlan0", ip(192, 168, 1, 20)), NetworkMode.MOBILE).isEmpty(), "mobile mode fell back to Wi-Fi");
+        Check.isTrue(LanAddress.choose(ifaces("tun0", ip(100, 101, 102, 103)), NetworkMode.WIFI).isEmpty(), "Wi-Fi mode fell back to the VPN");
+    }
+
+    public void noModeEverListensOnAPublicOrLoopbackAddress() {
+        for (NetworkMode mode : NetworkMode.values()) {
+            Check.isTrue(LanAddress.choose(ifaces("tun0", ip(8, 8, 8, 8), "rmnet_data0", ip(8, 8, 4, 4), "wlan0", ip(1, 1, 1, 1),
+                    "lo", ip(127, 0, 0, 1)), mode).isEmpty(), "chose a public or loopback address in " + mode);
+        }
+    }
+
+    public void modeNamesParseAndUnknownOnesFallBackToTheSafestMode() {
+        Check.equal(NetworkMode.VPN, NetworkMode.fromName("VPN"));
+        Check.equal(NetworkMode.MOBILE, NetworkMode.fromName("MOBILE"));
+        Check.equal(NetworkMode.WIFI, NetworkMode.fromName("WIFI"));
+        Check.equal(NetworkMode.WIFI, NetworkMode.fromName(null));
+        Check.equal(NetworkMode.WIFI, NetworkMode.fromName("anything-else"));
+    }
 }
