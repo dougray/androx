@@ -21,7 +21,7 @@ public class ClusterNodeTlsTest {
 
     private ClusterNode node(String address, NodeIdentity id, TcpNetwork[] netOut, int cpu) {
         AtomicReference<ClusterNode> self = new AtomicReference<>();
-        TcpNetwork net = new TcpNetwork(8, 2000, new NodeTls(id, clock,
+        TcpNetwork net = new TcpNetwork(8, 2000, new NodeTls(id,
                 addr -> self.get() == null ? null : self.get().pinnedNodeId(addr)));
         netOut[0] = net;
         ClusterNode n = new ClusterNode(address, id, new SimulatedBackend(cpu, 4 * GB, 80), clock, net);

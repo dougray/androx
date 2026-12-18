@@ -77,4 +77,10 @@ public class LanAddressTest {
         Check.equal(NetworkMode.WIFI, NetworkMode.fromName(null));
         Check.equal(NetworkMode.WIFI, NetworkMode.fromName("anything-else"));
     }
+
+    public void onlyWifiMayCarryThePlainWebUiToOtherDevices() {
+        Check.isTrue(NetworkMode.WIFI.allowsWebLan(), "Wi-Fi should allow the web LAN opt-in");
+        Check.isTrue(!NetworkMode.VPN.allowsWebLan(), "VPN must not carry the unencrypted web UI");
+        Check.isTrue(!NetworkMode.MOBILE.allowsWebLan(), "mobile must not carry the unencrypted web UI");
+    }
 }

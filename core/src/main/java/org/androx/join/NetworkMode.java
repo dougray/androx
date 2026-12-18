@@ -9,6 +9,14 @@ package org.androx.join;
 public enum NetworkMode {
     WIFI, VPN, MOBILE;
 
+    /**
+     * Whether the plain-HTTP web UI may be offered to other devices on this network. Only on Wi-Fi/Ethernet, where
+     * the user knows who is on the network: a VPN provider's or a carrier's network can hold strangers.
+     */
+    public boolean allowsWebLan() {
+        return this == WIFI;
+    }
+
     /** Parses a stored value; anything unknown or missing gives the safest mode, Wi-Fi. */
     public static NetworkMode fromName(String name) {
         if (name != null) {

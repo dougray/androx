@@ -150,6 +150,22 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    private boolean confirmMobile;
+
+    /** One explicit step to the chosen network (never passing through another), then restart the node on it. */
+    private void setNetworkMode(org.androx.join.NetworkMode m) {
+        prefs.edit().putString(NodeService.PREF_NET_MODE, m.name()).apply();
+        confirmMobile = false;
+        webCode = null;
+        pairingCode = null;
+        if (discovery != null) {
+            discovery.stop();
+            discovery = null;
+        }
+        stopService(new Intent(MainActivity.this, NodeService.class));
+        handler.postDelayed(() -> startForegroundService(new Intent(MainActivity.this, NodeService.class)), 1000);
+    }
+
     private static String modeLabel(org.androx.join.NetworkMode m) {
         switch (m) {
             case VPN: return "VPN";
@@ -167,9 +183,12 @@ public class MainActivity extends Activity {
             toggle.setText(stoppedByUser ? "Start node" : "Stop node");
             out.addView(label("Androx node"));
             if (node == null) {
-                out.addView(label(stoppedByUser ? "Stopped" : "Starting..."));
+                String err = NodeService.startError();
+                out.addView(label(stoppedByUser ? "Stopped"
+                        : err != null ? "Could not start: " + err : "Starting..."));
             } else {
-                if (discovery == null) {
+                org.androx.join.NetworkMode curMode = org.androx.join.NetworkMode.fromName(prefs.getString(NodeService.PREF_NET_MODE, null));
+                if (discovery == null && curMode == org.androx.join.NetworkMode.WIFI) { // local discovery is a Wi-Fi/LAN feature only
                     discovery = new Discovery(MainActivity.this);
                     discovery.start(Integer.parseInt(node.address().substring(node.address().lastIndexOf(':') + 1)));
                 }
@@ -203,41 +222,50 @@ public class MainActivity extends Activity {
                     out.addView(label("Web login code: " + webCode + "\nIt works once and expires in 2 minutes."));
                     out.addView(button("Hide web login code", v -> webCode = null));
                 }
-                boolean lan = prefs.getBoolean(NodeService.PREF_WEB_LAN, false);
-                out.addView(label(lan
-                        ? "Other devices on this network can open the web UI. It is NOT encrypted: anyone on the network could read it."
-                        : "Only this phone can open the web UI."));
-                out.addView(button(lan ? "Stop allowing other devices" : "Allow other devices on this network (unencrypted)", v -> {
-                    prefs.edit().putBoolean(NodeService.PREF_WEB_LAN, !lan).apply();
-                    webCode = null;
-                    stopService(new Intent(MainActivity.this, NodeService.class));
-                    handler.postDelayed(() -> startForegroundService(new Intent(MainActivity.this, NodeService.class)), 1000);
-                }));
-                org.androx.join.NetworkMode mode = org.androx.join.NetworkMode.fromName(prefs.getString(NodeService.PREF_NET_MODE, null));
+                boolean lan = prefs.getBoolean(NodeService.PREF_WEB_LAN, false) && curMode.allowsWebLan();
+                if (curMode.allowsWebLan()) {
+                    out.addView(label(lan
+                            ? "Other devices on this network can open the web UI. It is NOT encrypted: anyone on the network could read it."
+                            : "Only this phone can open the web UI."));
+                    out.addView(button(lan ? "Stop allowing other devices" : "Allow other devices on this network (unencrypted)", v -> {
+                        prefs.edit().putBoolean(NodeService.PREF_WEB_LAN, !lan).apply();
+                        webCode = null;
+                        stopService(new Intent(MainActivity.this, NodeService.class));
+                        handler.postDelayed(() -> startForegroundService(new Intent(MainActivity.this, NodeService.class)), 1000);
+                    }));
+                } else {
+                    out.addView(label("The web UI is available on this phone only while the node network is not Wi-Fi."));
+                }
+                org.androx.join.NetworkMode mode = curMode;
                 boolean loopbackOnly = node.address().startsWith("127.");
                 out.addView(label("Node network: " + modeLabel(mode)
                         + (loopbackOnly ? "\nNo address on that network, so this node is reachable on this phone only."
                                 : "\nNode traffic is encrypted (TLS 1.3) and pinned to each paired node.")
                         + (mode == org.androx.join.NetworkMode.MOBILE
-                                ? "\nMobile data may cost money, and carriers usually block incoming connections."
+                                ? "\nMobile data may cost money. Carrier networks can hold strangers who can try to connect to this node; they cannot pair without a code you show."
                                 : mode == org.androx.join.NetworkMode.VPN
-                                        ? "\nUse a VPN app you trust (for example Tailscale). Nodes are found by typing host:port."
+                                        ? "\nOther people on the same VPN network can reach this node and try to connect (they cannot pair without a code you show). A commercial VPN is a shared network. Nodes are found by typing host:port."
                                         : "")));
-                out.addView(button("Change node network", v -> {
-                    org.androx.join.NetworkMode[] all = org.androx.join.NetworkMode.values();
-                    org.androx.join.NetworkMode next = all[(mode.ordinal() + 1) % all.length];
-                    prefs.edit().putString(NodeService.PREF_NET_MODE, next.name()).apply();
-                    webCode = null;
-                    pairingCode = null;
-                    stopService(new Intent(MainActivity.this, NodeService.class));
-                    handler.postDelayed(() -> startForegroundService(new Intent(MainActivity.this, NodeService.class)), 1000);
-                }));
-                out.addView(label("Nearby nodes"));
+                for (org.androx.join.NetworkMode m : org.androx.join.NetworkMode.values()) {
+                    if (m == mode) continue;
+                    if (m == org.androx.join.NetworkMode.MOBILE && !confirmMobile) {
+                        out.addView(button("Use mobile data...", v -> confirmMobile = true));
+                    } else if (m == org.androx.join.NetworkMode.MOBILE) {
+                        out.addView(label("Mobile data may cost money, and strangers on the carrier network could reach this node. Switch anyway?"));
+                        out.addView(button("Yes, use mobile data", v -> setNetworkMode(m)));
+                        out.addView(button("No, keep " + modeLabel(mode), v -> confirmMobile = false));
+                    } else {
+                        out.addView(button("Use " + modeLabel(m), v -> setNetworkMode(m)));
+                    }
+                }
+                out.addView(label(discovery == null ? "Nearby nodes (local discovery works on Wi-Fi only; pair by typing host:port)" : "Nearby nodes"));
                 int shown = 0;
-                for (Discovery.Found f : discovery.found()) {
-                    if (f.self()) continue;
-                    shown++;
-                    out.addView(button("Pair with " + f.address(), v -> startPair(f.address())));
+                if (discovery != null) {
+                    for (Discovery.Found f : discovery.found()) {
+                        if (f.self()) continue;
+                        shown++;
+                        out.addView(button("Pair with " + f.address(), v -> startPair(f.address())));
+                    }
                 }
                 if (shown == 0) out.addView(label("None found"));
                 out.addView(label("Trusted nodes"));

@@ -124,12 +124,14 @@ public final class TcpNetwork implements Network {
 
     private void serve(Socket s, Endpoint endpoint) {
         ScheduledFuture<?> deadline = null;
+        Socket toClose = s;
         try {
             deadline = watchdog.schedule(() -> closeQuietly(s), 3L * ioTimeoutMillis, TimeUnit.MILLISECONDS);
             s.setSoTimeout(ioTimeoutMillis);
             Socket io = s;
             if (tls != null) {
                 SSLSocket ssl = tls.server(s);
+                toClose = ssl; // closing the TLS socket also frees its native state and closes the connection
                 ssl.startHandshake();
                 io = ssl;
             }
@@ -139,6 +141,7 @@ public final class TcpNetwork implements Network {
             // a misbehaving client just loses its connection
         } finally {
             if (deadline != null) deadline.cancel(false);
+            closeQuietly(toClose);
             closeQuietly(s);
             permits.release();
         }

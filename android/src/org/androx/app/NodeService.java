@@ -45,6 +45,12 @@ public class NodeService extends Service {
     private static String webLanAddress;
     static final String PREF_WEB_LAN = "web_lan";
     static final String PREF_NET_MODE = "net_mode";
+    private static volatile String startError;
+
+    /** Why the node could not start, for the screen (null when it started or has not tried). */
+    static String startError() {
+        return startError;
+    }
     private static final int WEB_PORT = 8080;
 
     /** The running node, or null if the service is not running. */
@@ -105,7 +111,7 @@ public class NodeService extends Service {
             String ip = LanAddress.choose(lanInterfaces(), mode).orElse("127.0.0.1");
             // Every node-to-node connection is TLS 1.3, pinned to the node id of the peer paired at that address.
             java.util.concurrent.atomic.AtomicReference<ClusterNode> self = new java.util.concurrent.atomic.AtomicReference<>();
-            org.androx.identity.NodeTls tls = new org.androx.identity.NodeTls(id, Clock.systemUTC(),
+            org.androx.identity.NodeTls tls = new org.androx.identity.NodeTls(id,
                     a -> self.get() == null ? null : self.get().pinnedNodeId(a));
             TcpNetwork net = new TcpNetwork(32, 5000, tls);
             java.nio.file.Path trustFile = new java.io.File(getFilesDir(), "trust.txt").toPath();
@@ -118,15 +124,17 @@ public class NodeService extends Service {
             self.set(created);
             network = net;
             node = created;
-            startWeb(created, ip);
+            startError = null;
+            startWeb(created, ip, mode);
             Log.i(TAG, "listening on " + created.address() + " tls=1.3 mode=" + mode + " fingerprint " + created.fingerprint());
         } catch (Exception e) {
             Log.e(TAG, "could not start node", e);
+            startError = e.getMessage() == null ? e.toString() : e.getMessage();
             stopSelf();
         }
     }
 
-    private void startWeb(ClusterNode created, String lanIp) {
+    private void startWeb(ClusterNode created, String lanIp, org.androx.join.NetworkMode mode) {
         Clock clock = Clock.systemUTC();
         loginCodes = new LoginCodes(clock);
         Sessions sessions = new Sessions(clock);
@@ -135,7 +143,8 @@ public class NodeService extends Service {
         sampler.start(5000);
         webLocal = listen("127.0.0.1", created, history, sessions);
         boolean lanAllowed = getSharedPreferences("androx", MODE_PRIVATE).getBoolean(PREF_WEB_LAN, false);
-        if (lanAllowed && !lanIp.equals("127.0.0.1")) {
+        // The plain-HTTP web UI is offered to other devices only on Wi-Fi/Ethernet, never on a VPN or mobile network.
+        if (lanAllowed && mode.allowsWebLan() && !lanIp.equals("127.0.0.1")) {
             webLan = listen(lanIp, created, history, sessions);
             webLanAddress = lanIp;
         }
