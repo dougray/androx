@@ -70,8 +70,8 @@ Node-to-node traffic is TLS 1.3 from the platform, with no extra libraries. Each
 certificate is made from its own identity key and each node pins the key of the peer it
 paired with, so there are no certificate authorities. The app's "Change node network"
 button picks where the node listens: **Wi-Fi / Ethernet** (default), **VPN** (a VPN app
-you run, such as Tailscale or WireGuard; Androx does not bundle one) or **Mobile data**
-(opt-in; may cost money and carriers usually block incoming connections). It never
+you run, such as Tailscale or WireGuard; Androx does not bundle one; a commercial VPN is a shared network) or **Mobile data**
+(opt-in with a confirmation; may cost money, and other people on the carrier network might reach the node's port). The web UI's "allow other devices" switch exists only in Wi-Fi mode. It never
 switches networks by itself; with no address on the chosen network the node is
 reachable on this phone only. Over a VPN or mobile data, nodes are paired by typing
 `host:port` because local discovery works on the local network only.

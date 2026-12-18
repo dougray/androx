@@ -14,13 +14,7 @@ import java.security.SecureRandom;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
-import java.util.Date;
 import java.util.function.Function;
 import javax.net.ssl.KeyManager;
 import javax.net.ssl.SSLContext;
@@ -44,10 +38,11 @@ public final class NodeTls {
     private static final byte[] P256_SPKI_PREFIX = hex("3059301306072a8648ce3d020106082a8648ce3d030107034200");
     private static final byte[] OID_ECDSA_SHA256 = hex("2a8648ce3d040302");
     private static final byte[] OID_COMMON_NAME = hex("550403");
-    private static final Duration BACK_DATE = Duration.ofDays(1);
-    private static final Duration LIFETIME = Duration.ofDays(36500);
+    // Fixed, very wide validity: trust is the pinned key, never dates, so a phone with a wrong or reset clock
+    // must not break connections. (UTCTime covers up to 2049, GeneralizedTime beyond.)
+    private static final byte[] NOT_BEFORE = tlv(0x17, "000101000000Z".getBytes(StandardCharsets.US_ASCII));
+    private static final byte[] NOT_AFTER = tlv(0x18, "99991231235959Z".getBytes(StandardCharsets.US_ASCII));
 
-    private final Clock clock;
     private final X509Certificate cert;
     private final SSLContext serverContext;
     private final Function<String, String> expectedNodeIdForAddress;
@@ -55,10 +50,9 @@ public final class NodeTls {
     /**
      * @param expectedNodeIdForAddress node id a peer at this address must prove, or null when it is not yet known
      */
-    public NodeTls(NodeIdentity identity, Clock clock, Function<String, String> expectedNodeIdForAddress) {
-        this.clock = clock;
+    public NodeTls(NodeIdentity identity, Function<String, String> expectedNodeIdForAddress) {
         this.expectedNodeIdForAddress = expectedNodeIdForAddress;
-        this.cert = certificate(identity, clock.instant());
+        this.cert = certificate(identity);
         try {
             serverContext = SSLContext.getInstance("TLSv1.3");
             serverContext.init(new KeyManager[] {new Keys(identity.privateKeyForTls(), cert)}, null, new SecureRandom());
@@ -84,7 +78,7 @@ public final class NodeTls {
         String expected = expectedNodeIdForAddress.apply(address);
         try {
             SSLContext ctx = SSLContext.getInstance("TLSv1.3");
-            ctx.init(null, new TrustManager[] {new Pin(expected, clock)}, new SecureRandom());
+            ctx.init(null, new TrustManager[] {new Pin(expected)}, new SecureRandom());
             SSLSocket s = (SSLSocket) ctx.getSocketFactory().createSocket(connected, null, connected.getPort(), true);
             s.setUseClientMode(true);
             s.setEnabledProtocols(PROTOCOLS);
@@ -99,10 +93,13 @@ public final class NodeTls {
         return cert;
     }
 
-    /** Refuses a certificate that is not valid now, not a well-formed P-256 self-signed one, or not the pinned node. */
-    public static void checkPeer(X509Certificate c, String expectedNodeId, Instant now) throws CertificateException {
+    /**
+     * Refuses a certificate that is not a well-formed P-256 self-signed one, or not the pinned node. Dates are
+     * deliberately not checked: anyone holding the key could write any dates, so they add no security, and a
+     * phone with a wrong clock would otherwise be locked out.
+     */
+    public static void checkPeer(X509Certificate c, String expectedNodeId) throws CertificateException {
         try {
-            c.checkValidity(Date.from(now));
             requireP256(c.getPublicKey());
             c.verify(c.getPublicKey());
         } catch (GeneralSecurityException | IllegalArgumentException e) {
@@ -122,7 +119,7 @@ public final class NodeTls {
     }
 
     /** A self-signed X.509 v3 certificate for the identity key, signed with the identity key (hardware-backed on Android). */
-    public static X509Certificate certificate(NodeIdentity id, Instant now) {
+    public static X509Certificate certificate(NodeIdentity id) {
         String cn = "androx-" + id.nodeId().substring(0, 16);
         byte[] serial = new byte[16];
         new SecureRandom().nextBytes(serial);
@@ -134,7 +131,7 @@ public final class NodeTls {
                 tlv(0x02, serial),
                 sigAlg,
                 name,
-                seq(time(now.minus(BACK_DATE)), time(now.plus(LIFETIME))),
+                seq(NOT_BEFORE, NOT_AFTER),
                 name,
                 id.publicKey());
         byte[] sig = id.sign(tbs);
@@ -150,14 +147,6 @@ public final class NodeTls {
 
     // ---- minimal DER writer, just what the certificate needs ----
 
-    private static byte[] time(Instant t) {
-        var z = t.atZone(ZoneOffset.UTC);
-        if (z.getYear() < 2050) {
-            return tlv(0x17, z.format(DateTimeFormatter.ofPattern("yyMMddHHmmss'Z'")).getBytes(StandardCharsets.US_ASCII));
-        }
-        return tlv(0x18, z.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss'Z'")).getBytes(StandardCharsets.US_ASCII));
-    }
-
     private static byte[] seq(byte[]... parts) {
         return tlv(0x30, concat(parts));
     }
@@ -170,6 +159,7 @@ public final class NodeTls {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.write(tag);
         int n = body.length;
+        if (n > 0xffff) throw new IllegalArgumentException("DER element too long");
         if (n < 128) {
             out.write(n);
         } else if (n < 256) {
@@ -240,17 +230,15 @@ public final class NodeTls {
 
     private static final class Pin implements X509TrustManager {
         private final String expected;
-        private final Clock clock;
 
-        Pin(String expected, Clock clock) {
+        Pin(String expected) {
             this.expected = expected;
-            this.clock = clock;
         }
 
         @Override
         public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
             if (chain == null || chain.length != 1) throw new CertificateException("expected exactly one certificate");
-            checkPeer(chain[0], expected, clock.instant());
+            checkPeer(chain[0], expected);
         }
 
         @Override
