@@ -30,6 +30,7 @@ public final class TcpNetwork implements Network {
     private final int ioTimeoutMillis;
     private final NodeTls tls;
     private final List<ServerSocket> servers = new CopyOnWriteArrayList<>();
+    private final java.util.Set<Socket> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final ExecutorService workers = Executors.newCachedThreadPool(daemon("androx-tcp"));
     private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor(daemon("androx-watchdog"));
 
@@ -82,7 +83,7 @@ public final class TcpNetwork implements Network {
                     deadline.cancel(false);
                 }
             } catch (IOException e) {
-                throw new IllegalStateException("cannot reach " + address + ": " + e, e);
+                throw new IllegalStateException("cannot reach " + address, e); // detail stays in the cause, not the message
             }
         };
     }
@@ -96,6 +97,7 @@ public final class TcpNetwork implements Network {
                 // closing anyway
             }
         }
+        for (Socket s : open) closeQuietly(s); // in-flight connections end now, not at their own deadlines
         workers.shutdownNow();
         watchdog.shutdownNow();
     }
@@ -112,9 +114,11 @@ public final class TcpNetwork implements Network {
                 closeQuietly(s);
                 continue;
             }
+            open.add(s);
             try {
                 workers.execute(() -> serve(s, endpoint));
             } catch (RuntimeException e) { // pool shut down
+                open.remove(s);
                 closeQuietly(s);
                 permits.release();
                 return;
@@ -141,6 +145,7 @@ public final class TcpNetwork implements Network {
             // a misbehaving client just loses its connection
         } finally {
             if (deadline != null) deadline.cancel(false);
+            open.remove(s);
             closeQuietly(toClose);
             closeQuietly(s);
             permits.release();

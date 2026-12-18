@@ -59,6 +59,7 @@ public final class MiniHttp implements AutoCloseable {
     private final Handler handler;
     private final int timeoutMillis;
     private final Semaphore permits;
+    private final java.util.Set<Socket> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final ExecutorService workers = Executors.newCachedThreadPool(daemon("androx-http"));
     private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor(daemon("androx-http-watchdog"));
 
@@ -96,6 +97,7 @@ public final class MiniHttp implements AutoCloseable {
         } catch (IOException ignored) {
             // closing
         }
+        for (Socket s : open) closeQuietly(s); // in-flight connections end now, not at their own deadlines
         workers.shutdownNow();
         watchdog.shutdownNow();
     }
@@ -112,9 +114,11 @@ public final class MiniHttp implements AutoCloseable {
                 closeQuietly(s);
                 continue;
             }
+            open.add(s);
             try {
                 workers.execute(() -> serve(s));
             } catch (RuntimeException e) {
+                open.remove(s);
                 closeQuietly(s);
                 permits.release();
                 return;
@@ -145,6 +149,7 @@ public final class MiniHttp implements AutoCloseable {
             // slow, broken or hostile client: just drop it
         } finally {
             if (deadline != null) deadline.cancel(false);
+            open.remove(s);
             closeQuietly(s);
             permits.release();
         }

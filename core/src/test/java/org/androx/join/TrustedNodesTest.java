@@ -53,7 +53,7 @@ public class TrustedNodesTest {
 
     public void peersSortedByNodeId() {
         TrustedNodes t = new TrustedNodes();
-        t.trust(p("b", "x"));
+        t.trust(p("b", "y"));
         t.trust(p("a", "x"));
         List<Peer> ps = t.peers();
         Check.equal("a", ps.get(0).nodeId());

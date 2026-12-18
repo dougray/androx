@@ -146,4 +146,26 @@ public class MiniHttpTest {
     public void responseHeadersCannotInjectNewlines() {
         Check.throwsIllegalArgument(() -> new MiniHttp.Response(200, Map.of("X-A", "b\r\nSet-Cookie: x"), new byte[0]));
     }
+
+    public void closingTheServerCutsInFlightConnectionsAtOnce() throws Exception {
+        MiniHttp s = new MiniHttp("127.0.0.1", 0, ECHO, 4, 20_000);
+        try (java.net.Socket c = new java.net.Socket("127.0.0.1", s.port())) {
+            c.getOutputStream().write("GET / HTTP/1.1\r\nHost: x".getBytes(java.nio.charset.StandardCharsets.US_ASCII)); // never finished
+            c.getOutputStream().flush();
+            Thread.sleep(200);
+            s.close();
+            c.setSoTimeout(2000); // the server's own limits are 20 s and 60 s; closing must not wait for them
+            int r;
+            try {
+                r = c.getInputStream().read();
+            } catch (java.net.SocketTimeoutException e) {
+                throw new AssertionError("an in-flight connection survived close()");
+            } catch (java.io.IOException reset) {
+                r = -1;
+            }
+            Check.equal(-1, r);
+        } finally {
+            s.close();
+        }
+    }
 }
