@@ -77,6 +77,17 @@ public final class ClusterNode {
         return audit;
     }
 
+    /**
+     * The node id a connection to this address must prove (used to pin TLS), or null if no trusted peer lives
+     * there (first pairing). Revoked peers are no longer peers, so they are not pinned either.
+     */
+    public String pinnedNodeId(String peerAddress) {
+        for (Peer p : trusted.peers()) {
+            if (p.address().equals(peerAddress)) return p.nodeId();
+        }
+        return null;
+    }
+
     public List<Peer> peers() {
         return trusted.peers();
     }

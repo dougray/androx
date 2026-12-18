@@ -78,6 +78,11 @@ public final class NodeIdentity {
         }
     }
 
+    /** For the TLS key manager in this package only; the key itself is never exposed outside it. */
+    PrivateKey privateKeyForTls() {
+        return privateKey;
+    }
+
     public byte[] publicKey() {
         return publicKeyBytes.clone();
     }

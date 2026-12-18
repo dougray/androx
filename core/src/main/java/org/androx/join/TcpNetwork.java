@@ -15,24 +15,34 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SSLSocket;
+import org.androx.identity.NodeTls;
 
 /**
  * Real-socket transport: one framed request and one framed reply per connection.
  * Bounded on every side: connection cap, per-read timeout, and an overall
  * deadline of three timeouts so a client that dribbles bytes cannot hold a slot.
- * Messages are signed by the protocol but this transport does not encrypt them.
+ * With a {@link NodeTls} every connection is TLS 1.3 pinned to the peer's node id; without one the traffic is
+ * plain (signed by the protocol but not encrypted), which only tests use.
  */
 public final class TcpNetwork implements Network {
     private final Semaphore permits;
     private final int ioTimeoutMillis;
+    private final NodeTls tls;
     private final List<ServerSocket> servers = new CopyOnWriteArrayList<>();
     private final ExecutorService workers = Executors.newCachedThreadPool(daemon("androx-tcp"));
     private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor(daemon("androx-watchdog"));
 
     public TcpNetwork(int maxConnections, int ioTimeoutMillis) {
+        this(maxConnections, ioTimeoutMillis, null);
+    }
+
+    /** @param tls when not null, every connection (in and out) is TLS 1.3 */
+    public TcpNetwork(int maxConnections, int ioTimeoutMillis, NodeTls tls) {
         if (maxConnections < 1 || ioTimeoutMillis < 1) throw new IllegalArgumentException("limits must be positive");
         this.permits = new Semaphore(maxConnections);
         this.ioTimeoutMillis = ioTimeoutMillis;
+        this.tls = tls;
     }
 
     @Override
@@ -60,8 +70,14 @@ public final class TcpNetwork implements Network {
                 try {
                     s.connect(new InetSocketAddress(hp[0], port), ioTimeoutMillis);
                     s.setSoTimeout(ioTimeoutMillis);
-                    FrameCodec.write(s.getOutputStream(), message);
-                    return FrameCodec.read(s.getInputStream());
+                    Socket io = s;
+                    if (tls != null) {
+                        SSLSocket ssl = tls.client(s, address);
+                        ssl.startHandshake(); // fails closed if the peer is not the pinned node
+                        io = ssl;
+                    }
+                    FrameCodec.write(io.getOutputStream(), message);
+                    return FrameCodec.read(io.getInputStream());
                 } finally {
                     deadline.cancel(false);
                 }
@@ -111,8 +127,14 @@ public final class TcpNetwork implements Network {
         try {
             deadline = watchdog.schedule(() -> closeQuietly(s), 3L * ioTimeoutMillis, TimeUnit.MILLISECONDS);
             s.setSoTimeout(ioTimeoutMillis);
-            byte[] request = FrameCodec.read(s.getInputStream());
-            FrameCodec.write(s.getOutputStream(), endpoint.request(request));
+            Socket io = s;
+            if (tls != null) {
+                SSLSocket ssl = tls.server(s);
+                ssl.startHandshake();
+                io = ssl;
+            }
+            byte[] request = FrameCodec.read(io.getInputStream());
+            FrameCodec.write(io.getOutputStream(), endpoint.request(request));
         } catch (IOException | RuntimeException e) {
             // a misbehaving client just loses its connection
         } finally {
