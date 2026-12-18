@@ -290,3 +290,45 @@ Same gate as before: GitHub Actions `test`, `scans`, `android-build`, `codeql`
 (public repo; never run on GitHub yet). Green means all four pass. Locally:
 `./test.sh`, `scripts/test-scans.sh`, the three scans, `android/build.sh`, and
 `android/verify-web.sh` on one emulator (login over an adb-forwarded port).
+
+
+## Milestone 4 decisions (encrypted channel and network choice, 2026-12-18)
+
+dugcanlift said "continue with the build plan and brief me in the morning", and earlier "just pick the safest
+default and go", so these are my calls, open to change.
+
+- **Scope:** the spec's milestone 4 is "network selection and a VPN channel". Androx cannot bundle a VPN
+  (no third-party code), so this milestone does two things it can do itself: (1) an **encrypted, pinned node
+  channel** using the platform's TLS 1.3, and (2) **choosing which network the node listens on**: Wi-Fi
+  (default), a VPN interface the user already runs (Tailscale, WireGuard, any), or mobile data (opt-in).
+  A built-in VPN and a bundled Tailscale are non-goals: a VPN app the user installs is not our dependency,
+  Androx simply listens on its interface.
+- **TLS 1.3 only**, JDK/Android JSSE, no library. Each node has a self-signed X.509 certificate for its own
+  identity key (ECDSA P-256), made with our own small DER writer (the JDK has no public API for it) and signed
+  with the identity key, so on Android the Keystore key never leaves the hardware. The certificate's public key
+  IS the node identity, so the TLS peer is identified by the same node id used everywhere else.
+- **Pinning, not certificate authorities:** when a node connects to a trusted peer it requires the peer's key
+  to match the stored node id and fails closed otherwise. During first pairing the joiner does not yet know the
+  responder, so the TLS check accepts any well-formed self-signed certificate; the one-time code proof and the
+  human fingerprint check still authenticate the pairing, as before. No client certificates: callers are
+  authenticated by the signed messages inside the channel.
+- **No plain fallback in the app.** The Android node always uses TLS. The plain TCP transport stays in core
+  for tests only.
+- **Network choice:** Wi-Fi/Ethernet is the default; VPN and Mobile are explicit choices; there is no
+  "any". The node never silently moves to another network: if the chosen one has no address it falls back to
+  loopback only (the existing behaviour). Mobile data is opt-in with a warning (carrier NAT usually blocks
+  inbound connections and data may cost money). Discovery (mDNS) works only on Wi-Fi/LAN; over a VPN or mobile
+  data peers are added by typing host:port.
+- **Web UI** stays HTTP on loopback by default. A TLS web UI needs a certificate a browser will trust, which
+  is a separate design (a browser warns on self-signed certificates). Non-goal for this milestone; the LAN
+  opt-in warning stays.
+- **Non-goals:** built-in VPN, relay/NAT traversal, TLS for the web UI, certificate rotation (the certificate
+  is derived from the identity and lives as long as the identity).
+
+### CI/CD checks for milestone 4
+
+- Workflow `ci.yml` (GitHub Actions for a public repo; never yet run on GitHub): `test`, `scans`
+  (secrets, identifier, dependency), `android-build`, `codeql`. Local equivalents: `./test.sh`,
+  `scripts/scan-*.sh`, `scripts/test-scans.sh`, `android/build.sh`.
+- Green means all of them pass, plus the emulator checks `android/verify-two-emulators.sh` (now over TLS) and
+  `android/verify-web.sh`, before merge into main.
