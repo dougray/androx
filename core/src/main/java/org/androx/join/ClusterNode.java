@@ -93,7 +93,9 @@ public final class ClusterNode {
     }
 
     public String issuePairingCode() {
-        return pairing.issue();
+        String code = pairing.issue();
+        audit.record("pairing.issued", "a pairing code was issued"); // never the code itself
+        return code;
     }
 
     public void cancelPairingCodes() {
