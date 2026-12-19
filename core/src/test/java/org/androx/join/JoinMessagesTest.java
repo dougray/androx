@@ -8,7 +8,7 @@ import org.androx.testing.Check;
 
 public class JoinMessagesTest {
     private static final byte[] KEY = {1, 2, 3, 4};
-    private static final byte[] NONCE = {9, 8, 7, 6};
+    private static final byte[] NONCE = new byte[] {9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
 
     private static JoinRequest request() {
         return new JoinRequest(KEY, NONCE, "node-b.local", new byte[] {5, 5}, new byte[] {6, 6, 6});
@@ -58,7 +58,7 @@ public class JoinMessagesTest {
         byte[] base = request().signedBytes();
         Check.isTrue(!Arrays.equals(base, new JoinRequest(KEY, NONCE, "other", new byte[] {5, 5}, new byte[0]).signedBytes()), "address");
         Check.isTrue(!Arrays.equals(base, new JoinRequest(KEY, NONCE, "node-b.local", new byte[] {5}, new byte[0]).signedBytes()), "proof");
-        Check.isTrue(!Arrays.equals(base, new JoinRequest(KEY, new byte[] {1}, "node-b.local", new byte[] {5, 5}, new byte[0]).signedBytes()), "nonce");
+        Check.isTrue(!Arrays.equals(base, new JoinRequest(KEY, new byte[16], "node-b.local", new byte[] {5, 5}, new byte[0]).signedBytes()), "nonce");
         Check.isTrue(!Arrays.equals(base, new JoinRequest(new byte[] {1}, NONCE, "node-b.local", new byte[] {5, 5}, new byte[0]).signedBytes()), "key");
     }
 

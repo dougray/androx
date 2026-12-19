@@ -47,7 +47,7 @@ public record SignedMessage(String senderNodeId, String recipientNodeId, long co
 
     public static SignedMessage decode(byte[] msg) {
         List<String> f = Wire.parseWith(HEADER, msg, "msg", 5);
-        if (!f.get(2).matches("[0-9]{1,18}")) throw new IllegalArgumentException("bad counter");
+        if (!f.get(2).matches("0|[1-9][0-9]{0,17}")) throw new IllegalArgumentException("bad counter");
         return new SignedMessage(f.get(0), f.get(1), Long.parseLong(f.get(2)), Wire.unb64(f.get(3), Wire.MAX_PAYLOAD_FIELD),
                 Wire.unb64(f.get(4)));
     }

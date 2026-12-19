@@ -3,7 +3,6 @@
 package org.androx.join;
 
 import java.security.SecureRandom;
-import java.util.Arrays;
 import org.androx.identity.NodeIdentity;
 
 /** The new node's side of pairing: proves it knows the code and checks the other side does too. */
@@ -16,7 +15,7 @@ public final class Joiner {
      */
     public static Peer join(NodeIdentity self, String selfAddress, Endpoint target, String targetAddress,
                             String code, SecureRandom rng) {
-        byte[] nonce = new byte[16];
+        byte[] nonce = new byte[JoinRequest.NONCE_BYTES];
         rng.nextBytes(nonce);
         byte[] proof = JoinCrypto.proof(code, "joiner", self.publicKey(), nonce);
         JoinRequest unsigned = new JoinRequest(self.publicKey(), nonce, selfAddress, proof, new byte[0]);

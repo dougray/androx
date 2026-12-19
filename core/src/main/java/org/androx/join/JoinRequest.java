@@ -11,10 +11,13 @@ public record JoinRequest(byte[] publicKey, byte[] nonce, String address, byte[]
     private static final java.util.regex.Pattern ADDRESS =
             java.util.regex.Pattern.compile("[A-Za-z0-9._:\\[\\]-]{1,128}");
 
+    static final int NONCE_BYTES = 16;
+
     public JoinRequest {
         if (address == null || !ADDRESS.matcher(address).matches()) {
             throw new IllegalArgumentException("invalid address");
         }
+        if (nonce == null || nonce.length != NONCE_BYTES) throw new IllegalArgumentException("invalid nonce");
         publicKey = publicKey.clone();
         nonce = nonce.clone();
         proof = proof.clone();

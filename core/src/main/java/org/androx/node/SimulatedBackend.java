@@ -15,6 +15,9 @@ public final class SimulatedBackend implements NodeBackend {
     private final List<Workload> workloads = new ArrayList<>();
 
     public SimulatedBackend(int cpuPercent, long memFreeBytes, int batteryPercent) {
+        if (cpuPercent < 0 || cpuPercent > 100 || batteryPercent < 0 || batteryPercent > 100 || memFreeBytes < 0) {
+            throw new IllegalArgumentException("simulated values out of range");
+        }
         this.cpuPercent = cpuPercent;
         this.memFreeBytes = memFreeBytes;
         this.batteryPercent = batteryPercent;

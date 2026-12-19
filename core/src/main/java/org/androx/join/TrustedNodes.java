@@ -70,7 +70,18 @@ public final class TrustedNodes {
         }
     }
 
+    /** A persisted store only accepts what load() will accept, so it can never save itself into a corrupt state. */
+    private void requireNodeId(String nodeId) {
+        if (file != null && (nodeId == null || !nodeId.matches("[0-9a-f]{64}"))) {
+            throw new IllegalArgumentException("not a node id");
+        }
+    }
+
     public synchronized void trust(Peer p) {
+        requireNodeId(p.nodeId());
+        if (file != null && !NodeIdentity.nodeIdOf(p.publicKey()).equals(p.nodeId())) {
+            throw new IllegalArgumentException("node id does not match the key");
+        }
         if (revoked.contains(p.nodeId())) throw new IllegalStateException("node is revoked: " + p.nodeId());
         for (Peer other : peers.values()) {
             if (!other.nodeId().equals(p.nodeId()) && other.address().equals(p.address())) {
@@ -86,6 +97,7 @@ public final class TrustedNodes {
 
     /** Removes trust and bans the id. Its highest counter is kept so old messages stay dead if it is ever re-trusted. */
     public synchronized void revoke(String nodeId) {
+        requireNodeId(nodeId);
         commit(() -> {
             peers.remove(nodeId);
             revoked.add(nodeId);

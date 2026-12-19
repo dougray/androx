@@ -94,6 +94,8 @@ final class Wire {
     static byte[] unb64(String line, int max) {
         byte[] v = Base64.getDecoder().decode(line);
         if (v.length > max) throw new IllegalArgumentException("field too large");
+        // one spelling per value: no missing padding, no stray bits
+        if (!Base64.getEncoder().encodeToString(v).equals(line)) throw new IllegalArgumentException("not canonical base64");
         return v;
     }
 }
