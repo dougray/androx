@@ -92,7 +92,10 @@ public class PairActivity extends Activity {
                 showResult("Paired.");
             } catch (IllegalStateException e) {
                 pending = null;
-                showResult("This node was revoked on this phone earlier, so it cannot be trusted again.");
+                String why = e.getMessage() == null ? "" : e.getMessage();
+                showResult(why.startsWith("node is revoked")
+                        ? "This node was revoked on this phone earlier, so it cannot be trusted again."
+                        : "Not paired: " + why + ". Try pairing again.");
             }
         });
         Button no = new Button(this);

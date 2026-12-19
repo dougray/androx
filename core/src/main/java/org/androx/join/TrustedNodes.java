@@ -51,8 +51,16 @@ public final class TrustedNodes {
         return t;
     }
 
+    private boolean closed;
+
+    /** After this no change is applied or saved, so a replaced node can never overwrite its successor's file. */
+    public synchronized void close() {
+        closed = true;
+    }
+
     /** Applies a change and saves it; if the save fails the change is undone and the failure is thrown. */
     private void commit(Runnable change) {
+        if (closed) throw new IllegalStateException("the node has stopped; nothing was saved");
         TreeMap<String, Peer> p0 = new TreeMap<>(peers);
         Set<String> r0 = new HashSet<>(revoked);
         Map<String, Long> l0 = new HashMap<>(lastSeen);
