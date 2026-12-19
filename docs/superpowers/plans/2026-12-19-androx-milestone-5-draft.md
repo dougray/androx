@@ -1,6 +1,10 @@
 # Androx Milestone 5 (real Linux VMs): findings and draft plan
 
-Status: **draft, not buildable yet.** It needs a Pixel and one decision from dugcanlift.
+Status: **draft, not buildable yet.** It needs a Pixel.
+
+**Decided (dugcanlift, 2026-12-19): requiring `adb` permission grants is acceptable.** Real VMs will be a developer-style
+setup: the user grants the permissions from a computer, no root. Androx must still not require the hidden-API
+exemption without a separate decision.
 
 ## What was found (web search, 2026-12-18; confirm on the device)
 
@@ -15,14 +19,7 @@ Status: **draft, not buildable yet.** It needs a Pixel and one decision from dug
 - The classes are not in the public SDK, so the app cannot be compiled against them with our plain SDK build;
   it would need reflection or our own stub classes.
 
-## Decision for dugcanlift (before buying hardware)
-
-Real VMs mean every user runs `adb` commands from a computer to grant permissions. Options:
-1. **Accept that** (a developer-style home lab tool). Recommended: it is honest and needs no root.
-2. Wait until Google opens the API to apps.
-3. Keep Androx as a cluster manager for simulated or remote workloads only.
-
-## Draft tasks if option 1
+## Draft tasks
 
 1. Spike on the Pixel: grant the permissions, start a Microdroid VM by reflection, record what is required.
 2. A `VirtualizationBackend` behind `NodeBackend`; manifest declares the two permissions only then.
