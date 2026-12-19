@@ -49,6 +49,7 @@ public class NodeService extends Service {
     private static final long REBIND_CHECK_MILLIS = 15_000;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     private String boundIp;
+    private final org.androx.join.RebindDebouncer debouncer = new org.androx.join.RebindDebouncer();
     private org.androx.join.NetworkMode boundMode;
 
     /** If the chosen network's address appeared, vanished or changed, restart the node on it. Never another network. */
@@ -56,7 +57,9 @@ public class NodeService extends Service {
         @Override
         public void run() {
             synchronized (LOCK) {
-                if (node != null && LanAddress.needsRebind(boundIp, LanAddress.choose(lanInterfaces(), boundMode))) {
+                Map<String, List<String>> ifaces = lanInterfaces();
+                // an empty map means the listing itself failed (there is always a loopback): no information, do nothing
+                if (node != null && !ifaces.isEmpty() && debouncer.observe(boundIp, LanAddress.choose(ifaces, boundMode))) {
                     Log.i(TAG, "network address changed; restarting the node");
                     closeNode();
                     startNode();
@@ -212,6 +215,7 @@ public class NodeService extends Service {
     /** Stops listening and forgets the running node. Call with LOCK held or from onDestroy. */
     private void closeNode() {
         synchronized (LOCK) {
+            if (node != null) node.close(); // first: a screen may still hold this node
             if (webLocal != null) webLocal.close();
             if (webLan != null) webLan.close();
             if (sampler != null) sampler.close();

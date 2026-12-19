@@ -73,6 +73,11 @@ public final class ClusterNode {
         return id.nodeId();
     }
 
+    /** Retires this node object (the network is closed by its owner): it can no longer change the trust file. */
+    public void close() {
+        trusted.close();
+    }
+
     public AuditLog audit() {
         return audit;
     }
