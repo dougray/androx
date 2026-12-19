@@ -202,4 +202,11 @@ public class TcpNetworkTest {
             net.close();
         }
     }
+
+    public void typedAddressesCanBeCheckedBeforeUsingThem() {
+        for (String ok : new String[] {"node.local:8443", "a:1", "a:65535"}) Check.isTrue(TcpNetwork.isHostPort(ok), ok);
+        for (String bad : new String[] {null, "", "node.local", ":80", "a:", "a:0", "a:65536", "a:x", "has space:80", "a:80/x"}) {
+            Check.isTrue(!TcpNetwork.isHostPort(bad), "accepted " + bad);
+        }
+    }
 }

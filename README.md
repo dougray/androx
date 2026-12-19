@@ -76,6 +76,12 @@ switches networks by itself; with no address on the chosen network the node is
 reachable on this phone only. Over a VPN or mobile data, nodes are paired by typing
 `host:port` because local discovery works on the local network only.
 
+## Real Linux VMs (not built)
+
+Workloads are simulated. The app shows whether a phone reports Android virtualization, but running
+real VMs needs permissions that only `adb` can grant; see
+[the milestone 5 draft](docs/superpowers/plans/2026-12-19-androx-milestone-5-draft.md).
+
 ## Licence
 
 Androx is free and open-source software, licensed under the **GNU Affero General Public License v3.0 only** (AGPL-3.0). See [LICENSE](LICENSE).

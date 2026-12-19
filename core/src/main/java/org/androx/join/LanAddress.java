@@ -22,6 +22,14 @@ public final class LanAddress {
 
     private LanAddress() {}
 
+    /**
+     * True when a node listening on {@code boundIp} should restart: the chosen network's address appeared,
+     * went away or changed. With no address the node belongs on loopback.
+     */
+    public static boolean needsRebind(String boundIp, Optional<String> current) {
+        return !current.orElse("127.0.0.1").equals(boundIp);
+    }
+
     /** Wi-Fi/Ethernet, the default mode. */
     public static Optional<String> choose(Map<String, List<String>> interfaces) {
         return choose(interfaces, NetworkMode.WIFI);

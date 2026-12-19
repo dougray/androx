@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); // codes stay out of screenshots
         prefs = getSharedPreferences("androx", MODE_PRIVATE);
         stoppedByUser = prefs.getBoolean("stopped", false);
         ScrollView scroll = new ScrollView(this);
@@ -60,7 +61,8 @@ public class MainActivity extends Activity {
         root.addView(manual);
         root.addView(button("Pair...", v -> {
             String a = manual.getText().toString().trim();
-            if (!a.isEmpty()) startPair(a);
+            if (org.androx.join.TcpNetwork.isHostPort(a)) startPair(a);
+            else manual.setError("Type it as host:port, for example mynode.local:8443");
         }));
 
         toggle = button("Stop node", v -> {
@@ -150,6 +152,14 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    /** Codes expire after two minutes; stop showing one at that point so a dead code is never read out. */
+    private void expireShownCode(boolean pairing, String shown) {
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (pairing && shown.equals(pairingCode)) pairingCode = null;
+            if (!pairing && shown.equals(webCode)) webCode = null;
+        }, 120_000);
+    }
+
     private boolean confirmMobile;
 
     /** One explicit step to the chosen network (never passing through another), then restart the node on it. */
@@ -198,6 +208,7 @@ public class MainActivity extends Activity {
                 if (pairingCode == null) {
                     out.addView(button("Show pairing code", v -> {
                         pairingCode = node.issuePairingCode();
+                        expireShownCode(true, pairingCode);
                         // Only in a debuggable build, so the two-emulator check can read the code. Never in a release build.
                         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
                             Log.i("androx-pairing-debug", pairingCode);
@@ -216,6 +227,7 @@ public class MainActivity extends Activity {
                         org.androx.web.LoginCodes lc = NodeService.loginCodes();
                         if (lc == null) return;
                         webCode = lc.issue();
+                        expireShownCode(false, webCode);
                         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
                             Log.i("androx-web-debug", webCode);
                         }
