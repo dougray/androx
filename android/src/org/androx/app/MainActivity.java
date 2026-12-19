@@ -193,6 +193,8 @@ public class MainActivity extends Activity {
                     discovery.start(Integer.parseInt(node.address().substring(node.address().lastIndexOf(':') + 1)));
                 }
                 out.addView(label("Fingerprint: " + node.fingerprint() + "\nAddress: " + node.address()));
+                out.addView(label(org.androx.node.AvfSupport.of(android.os.Build.VERSION.SDK_INT,
+                        getPackageManager().hasSystemFeature("android.software.virtualization_framework")).message()));
                 if (pairingCode == null) {
                     out.addView(button("Show pairing code", v -> {
                         pairingCode = node.issuePairingCode();
