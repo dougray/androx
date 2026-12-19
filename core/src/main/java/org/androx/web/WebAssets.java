@@ -251,7 +251,7 @@ final class WebAssets {
               el('start-form').addEventListener('submit', function (ev) {
                 ev.preventDefault();
                 call('POST', '/api/start', { node: selected, name: el('w-name').value, image: el('w-image').value, mem_mb: el('w-mem').value })
-                  .then(function () { el('w-name').value = ''; refresh(); }).catch(showError);
+                  .then(function () { el('start-form').reset(); refresh(); }).catch(showError);
               });
 
               call('GET', '/api/cluster').then(showApp).catch(showLogin);

@@ -26,6 +26,7 @@ public class PairActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); // codes stay out of screenshots
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFFFFFFFF);
@@ -49,6 +50,7 @@ public class PairActivity extends Activity {
         code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         code.setTextColor(0xFF111111);
         code.setHint("Pairing code");
+        code.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         root.addView(code);
         Button go = new Button(this);
         go.setText("Pair");
@@ -61,10 +63,15 @@ public class PairActivity extends Activity {
             new Thread(() -> {
                 try {
                     PendingPeer p = node.joinPending(address, c);
-                    runOnUiThread(() -> showConfirm(node, p));
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || isFinishing()) node.decline(p); // nobody is left to compare fingerprints
+                        else showConfirm(node, p);
+                    });
                 } catch (RuntimeException e) {
                     android.util.Log.w("androx-pair", "pairing failed: " + e);
-                    runOnUiThread(() -> showResult("Pairing failed. Check the code and try again."));
+                    runOnUiThread(() -> {
+                        if (!isDestroyed()) showResult("Pairing failed. Check the code and try again.");
+                    });
                 }
             }).start();
         });

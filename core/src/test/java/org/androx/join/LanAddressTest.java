@@ -83,4 +83,14 @@ public class LanAddressTest {
         Check.isTrue(!NetworkMode.VPN.allowsWebLan(), "VPN must not carry the unencrypted web UI");
         Check.isTrue(!NetworkMode.MOBILE.allowsWebLan(), "mobile must not carry the unencrypted web UI");
     }
+
+    public void aNodeRebindsOnlyWhenTheChosenNetworksAddressChanges() {
+        String a = ip(192, 168, 1, 20);
+        String loop = ip(127, 0, 0, 1);
+        Check.isTrue(!LanAddress.needsRebind(a, java.util.Optional.of(a)), "same address");
+        Check.isTrue(!LanAddress.needsRebind(loop, java.util.Optional.empty()), "still no network");
+        Check.isTrue(LanAddress.needsRebind(loop, java.util.Optional.of(a)), "network came back");
+        Check.isTrue(LanAddress.needsRebind(a, java.util.Optional.empty()), "network went away");
+        Check.isTrue(LanAddress.needsRebind(a, java.util.Optional.of(ip(10, 1, 1, 1))), "address changed");
+    }
 }

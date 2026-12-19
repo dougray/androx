@@ -24,6 +24,10 @@ public class WebAssetsTest {
         Check.isTrue(js.contains("textContent"), "script should set text with textContent");
     }
 
+    public void aSuccessfulStartClearsTheWholeForm() {
+        Check.isTrue(WebAssets.APP_JS.contains("el('start-form').reset()"), "the start form keeps old values");
+    }
+
     public void theScriptSendsTheCsrfHeaderAndUsesTheRealEndpoints() {
         String js = WebAssets.APP_JS;
         Check.isTrue(js.contains("X-Androx"), "csrf header");

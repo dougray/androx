@@ -46,6 +46,25 @@ public class NodeService extends Service {
     static final String PREF_WEB_LAN = "web_lan";
     static final String PREF_NET_MODE = "net_mode";
     private static volatile String startError;
+    private static final long REBIND_CHECK_MILLIS = 15_000;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private String boundIp;
+    private org.androx.join.NetworkMode boundMode;
+
+    /** If the chosen network's address appeared, vanished or changed, restart the node on it. Never another network. */
+    private final Runnable rebindCheck = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (LOCK) {
+                if (node != null && LanAddress.needsRebind(boundIp, LanAddress.choose(lanInterfaces(), boundMode))) {
+                    Log.i(TAG, "network address changed; restarting the node");
+                    closeNode();
+                    startNode();
+                }
+            }
+            main.postDelayed(this, REBIND_CHECK_MILLIS);
+        }
+    };
 
     /** Why the node could not start, for the screen (null when it started or has not tried). */
     static String startError() {
@@ -99,6 +118,8 @@ public class NodeService extends Service {
                 startNode();
             }
         }
+        main.removeCallbacks(rebindCheck);
+        main.postDelayed(rebindCheck, REBIND_CHECK_MILLIS);
         return START_STICKY;
     }
 
@@ -122,6 +143,8 @@ public class NodeService extends Service {
                 created = new ClusterNode(ip + ":0", id, new DeviceBackend(this), Clock.systemUTC(), net, trustFile);
             }
             self.set(created);
+            boundIp = ip;
+            boundMode = mode;
             network = net;
             node = created;
             startError = null;
@@ -186,8 +209,8 @@ public class NodeService extends Service {
         return out;
     }
 
-    @Override
-    public void onDestroy() {
+    /** Stops listening and forgets the running node. Call with LOCK held or from onDestroy. */
+    private void closeNode() {
         synchronized (LOCK) {
             if (webLocal != null) webLocal.close();
             if (webLan != null) webLan.close();
@@ -200,6 +223,12 @@ public class NodeService extends Service {
             network = null;
             node = null;
         }
+    }
+
+    @Override
+    public void onDestroy() {
+        main.removeCallbacks(rebindCheck);
+        closeNode();
         Log.i(TAG, "stopped");
         super.onDestroy();
     }

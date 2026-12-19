@@ -80,7 +80,8 @@ Update at every milestone. Controls marked "planned" do not exist yet.
 ## Residual risks and unknowns until real hardware
 
 - Each source address may open at most 120 connections per 10 seconds; extra connections are closed before any handshake or read, so one neighbour cannot use up the connection slots or force endless handshakes. The limit is per address, so several attackers (or one behind shared NAT, such as a carrier or VPN) can still occupy the fixed connection cap and block pairing (denial of service, no data exposure). Behind NAT, all users of one address share a limit.
-- If Wi-Fi is down at start the node listens on loopback only and does not rebind when Wi-Fi returns.
+- Every 15 seconds the node checks the chosen network's address and restarts on it if it appeared, vanished or changed (never on another network). A restart drops web sessions and live pairing codes.
+- The app's screens are marked secure (no screenshots or recents preview), the pairing-code field asks the keyboard not to learn, and shown codes disappear after two minutes.
 
 - Offline guessing by a fake responder: the realistic attack is an active one. A fake node (for example one advertised through local discovery) collects the joiner's proof, answers "denied" so the real code stays live, brute-forces the 50-bit code offline, then pairs with the real cluster as itself. Mitigations so far: a 2-minute code lifetime and `cancelPairingCodes()`, which the user should use after any failed join they do not understand. Fingerprint confirmation now exists (milestone 2B). Still to consider: a password-authenticated key exchange if we are willing to write that crypto ourselves.
 - Trust list is not yet copied to third nodes: a node trusts only the nodes it paired with directly. Replication and quorum are milestone 3.
