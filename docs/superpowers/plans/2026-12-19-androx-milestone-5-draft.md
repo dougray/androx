@@ -1,6 +1,6 @@
 # Androx Milestone 5 (real Linux VMs): findings and draft plan
 
-Status: **draft, not buildable yet.** It needs a Pixel.
+Status: **superseded** by [2026-12-26-androx-milestone-5.md](2026-12-26-androx-milestone-5.md). Kept as a record.
 
 **Decided (dugcanlift, 2026-12-19): requiring `adb` permission grants is acceptable.** Real VMs will be a developer-style
 setup: the user grants the permissions from a computer, no root. Androx must still not require the hidden-API
