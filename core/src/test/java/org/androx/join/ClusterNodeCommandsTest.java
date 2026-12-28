@@ -103,4 +103,21 @@ public class ClusterNodeCommandsTest {
         a.handle(start);
         Check.equal(1, a.localWorkloads().size());
     }
+
+    public void aNodeCanRefuseStartsFromPeersButStillListAndStop() {
+        ClusterNode[] n = pair();
+        ClusterNode a = n[0];
+        ClusterNode b = n[1];
+        Workload mine = a.startOn(a.nodeId(), "mine", "alpine", MB);
+        a.setRemoteStartAllowed(false);
+        Check.throwsIllegalState(() -> b.startOn(a.nodeId(), "theirs", "alpine", MB));
+        Check.equal(1, a.localWorkloads().size());
+        Check.isTrue(a.audit().events().stream().anyMatch(e -> e.kind().equals("cmd.refused")), "refusal not audited");
+        Check.equal(1, b.workloadsOf(a.nodeId()).items().size());
+        b.stopOn(a.nodeId(), mine.id());
+        Check.equal(WorkloadState.STOPPED, a.localWorkloads().get(0).state());
+        a.startOn(a.nodeId(), "still-mine", "alpine", MB);
+        a.setRemoteStartAllowed(true);
+        b.startOn(a.nodeId(), "theirs", "alpine", MB);
+    }
 }

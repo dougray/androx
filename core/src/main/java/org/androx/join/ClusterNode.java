@@ -41,6 +41,7 @@ public final class ClusterNode {
     private final TrustedNodes trusted;
     private final Clock clock;
     private final AuditLog audit;
+    private volatile boolean remoteStartAllowed = true;
     private final JoinResponder responder;
     private final Map<String, Long> sent = new ConcurrentHashMap<>();
     private final Map<String, Object> peerLocks = new ConcurrentHashMap<>();
@@ -76,6 +77,11 @@ public final class ClusterNode {
     /** Retires this node object (the network is closed by its owner): it can no longer change the trust file. */
     public void close() {
         trusted.close();
+    }
+
+    /** Whether trusted peers may start workloads here. They can always list and stop them. */
+    public void setRemoteStartAllowed(boolean allowed) {
+        remoteStartAllowed = allowed;
     }
 
     public AuditLog audit() {
@@ -294,6 +300,10 @@ public final class ClusterNode {
                     return sb.toString();
                 }
                 case "start": {
+                    if (!remoteStartAllowed) {
+                        audit.record("cmd.refused", "start from " + sender);
+                        throw new IllegalStateException("this node does not let peers start workloads");
+                    }
                     if (f.length != 4) throw new IllegalArgumentException("malformed start");
                     long mem = Long.parseLong(f[3]);
                     checkNewWorkload(f[1], f[2], mem);
