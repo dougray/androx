@@ -1,14 +1,12 @@
 # Androx Milestone 1: Core Engine, Simulated Node, CI Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** A tested, platform-neutral core library with node identity, a swappable `NodeBackend`, a simulated node, and an exportable versioned cluster state, gated by CI and backed by a threat model.
 
 **Architecture:** Pure Java 17 library with no dependencies beyond the JDK, so it runs on a Mac now and on Android later (portability pillar). Hardware is reached only through `NodeBackend`; this milestone ships `SimulatedBackend`. The Android app, discovery (milestone 2) and AVF backend (milestone 5) come later.
 
 **Tech Stack:** JDK 17 (`javac`, `java`, `java.security`), bash, GitHub Actions with GitHub-provided actions only. Tests use a tiny home-made harness (no JUnit).
 
-**Spec:** `docs/superpowers/specs/2026-12-16-androx-design.md`
+**Spec:** `docs/specs/2026-12-16-androx-design.md`
 
 ## Global Constraints
 
@@ -17,7 +15,6 @@
 - Package root `org.androx`; Java 17 source level.
 - Security is a headline pillar: deny by default, keys never leave the node, audit everything.
 - Never push to GitHub without the scrub described in dugcanlift's global rules; this plan commits locally only.
-- Commit messages end with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
 
 ## Review Focus
 

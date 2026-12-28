@@ -1,14 +1,12 @@
 # Androx Milestone 5: a small real VM on a Pixel
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Start and stop one kind of real virtual machine (a Microdroid VM running our own tiny program) behind the existing `NodeBackend` interface, without weakening the phone.
 
 **Architecture:** Everything that can be wrong stays in plain Java in `core` and is tested on a Mac: what to tell the user, and the rules for starting a VM. A thin reflection driver in the Android app is the only code that touches the virtualization classes. A probe app confirms on the real phone what the emulator already showed.
 
 **Tech Stack:** Java 17, plain Android SDK tools (no Gradle), the home-made test harness, Google's NDK for one small C file. No third-party code.
 
-**Spec:** `docs/superpowers/specs/2026-12-16-androx-design.md` (milestone 5). Replaces `2026-12-19-androx-milestone-5-draft.md`.
+**Spec:** `docs/specs/2026-12-16-androx-design.md` (milestone 5). Replaces `2026-12-19-androx-milestone-5-draft.md`.
 
 ## Read this first: what this milestone can and cannot do
 

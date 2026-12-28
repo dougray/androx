@@ -1,14 +1,12 @@
 # Androx Milestone 4 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. Steps use checkbox syntax.
-
 **Goal:** Encrypt and pin node-to-node traffic with TLS 1.3, and let the user choose the network the node listens on (Wi-Fi, VPN, mobile).
 
 **Architecture:** `NodeTls` (identity package) builds a self-signed X.509 certificate from a `NodeIdentity` and SSL contexts that pin the peer's node id. `TcpNetwork` optionally wraps sockets in TLS. `LanAddress` gains a `NetworkMode`. The Android service and UI wire both.
 
 **Tech Stack:** pure Java 17 JSSE, no libraries; Android plain SDK tools.
 
-**Spec:** docs/superpowers/specs/2026-12-16-androx-design.md ("Milestone 4 decisions").
+**Spec:** docs/specs/2026-12-16-androx-design.md ("Milestone 4 decisions").
 
 ## Global Constraints
 
@@ -16,7 +14,7 @@
 - Test harness: public no-arg methods of `*Test` classes with `Check`; `javac -Xlint:all -Werror`.
 - Identifier scan: no IP literals in files; build fixtures from fragments.
 - Every source file starts with the two SPDX/copyright header lines.
-- Commits: `-c user.name="dugcanlift" -c user.email="noreply@example.invalid"`, ending with the Co-Authored-By line.
+- Commits: `-c user.name="dugcanlift" -c user.email=<placeholder address>`.
 
 ## CI/CD checks
 
