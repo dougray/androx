@@ -3,11 +3,11 @@
 > Executed natively in one session (dugcanlift's workflow), TDD on the JVM.
 
 **Goal:** a secure, loopback-by-default web UI to see nodes, start/stop simulated workloads and view resource graphs.
-**Spec:** `docs/superpowers/specs/2026-12-16-androx-design.md`, section "Milestone 3 decisions".
+**Spec:** `docs/specs/2026-12-16-androx-design.md`, section "Milestone 3 decisions".
 **Tech:** pure Java 17 core + plain-SDK Android app; no third-party code.
 
 ## Global Constraints
-No third-party dependencies. Commits as `dugcanlift <noreply@example.invalid>`. Nothing pushed to GitHub. Emulators only, never the physical phone. No real IPs/names in files.
+No third-party dependencies. Commits as `dugcanlift` with a placeholder address. Nothing pushed to GitHub. Emulators only, never the physical phone. No real IPs/names in files.
 
 ## Review Focus
 Slow/oversized HTTP requests; DNS-rebinding Host header; cross-site POST; session fixation/expiry; login code brute force; replay of start/stop after restart; truncated or tampered trust file; huge workload lists over a 4096-byte frame; control characters in names.
@@ -25,4 +25,4 @@ Files: `web/WebAssets` (HTML/JS/CSS). Tests: CSP-compatible (no inline script, n
 ### Task 6: Android wiring and emulator check
 Files: `NodeService`, `DeviceBackend`, `MainActivity`, `android/verify-web.sh`. Expected: login by adb-forwarded port returns the cluster JSON; page renders in the built-in browser.
 ### Task 7: CI, docs, final review
-CI unchanged jobs cover new code; update README, threat model v4; final Opus review; fix Important findings test-first.
+CI unchanged jobs cover new code; update README, threat model v4; final review; fix Important findings test-first.

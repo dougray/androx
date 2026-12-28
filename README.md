@@ -7,7 +7,7 @@ Android phones into nodes of a small, portable home lab. It is inspired by
 Proxmox VE but is an independent project, not compatible with or affiliated
 with Proxmox.
 
-Pillars: security, portability, scalability. See `docs/superpowers/specs/`.
+Pillars: security, portability, scalability. See `docs/specs/`.
 
 **No third-party dependencies**: only the JDK, bash, and GitHub-provided CI.
 
@@ -80,7 +80,7 @@ reachable on this phone only. Over a VPN or mobile data, nodes are paired by typ
 
 Workloads are simulated. The app shows whether a phone reports Android virtualization, but running
 real VMs needs permissions that only `adb` can grant; see
-[the milestone 5 draft](docs/superpowers/plans/2026-12-19-androx-milestone-5-draft.md).
+[the milestone 5 draft](docs/plans/2026-12-19-androx-milestone-5-draft.md).
 
 ## Licence
 

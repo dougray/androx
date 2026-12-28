@@ -1,14 +1,12 @@
 # Androx Milestone 2A: Pairing and Join Protocol Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Two simulated nodes pair with a one-time code, authenticate each other, trust each other, and exchange signed status messages, with unknown or revoked nodes refused and every decision audited.
 
 **Architecture:** Pure Java 17 on the JDK, in the existing core. A `ClusterNode` owns an identity, a `PairingService`, a `TrustedNodes` list and an `AuditLog`, and talks through an `Endpoint` interface over an `InMemoryNetwork`. Real sockets and Android discovery are milestone 2B.
 
 **Tech Stack:** JDK 17 (`java.security`, `javax.crypto`, `java.time`), bash, the existing home-made test harness. No third-party code.
 
-**Spec:** `docs/superpowers/specs/2026-12-16-androx-design.md` (see "Milestone 2 decisions" and "Security rules").
+**Spec:** `docs/specs/2026-12-16-androx-design.md` (see "Milestone 2 decisions" and "Security rules").
 
 ## Global Constraints
 
@@ -16,7 +14,7 @@
 - Package root `org.androx`; Java 17; tests in `core/src/test/java`, run with `./test.sh`.
 - Deny by default: a node can do nothing until paired; denials are generic (no hint which check failed).
 - Pairing code: 10 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, from `SecureRandom`; never sent over the wire.
-- Never push to GitHub without dugcanlift's scrub; commits are local only; commit messages end with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`; commit author `dugcanlift <noreply@example.invalid>` via `-c`.
+- Never push to GitHub without dugcanlift's scrub; commits are local only; commit author `dugcanlift` with a placeholder address via `-c`.
 - CI gate unchanged: `./test.sh`, `scripts/test-scans.sh`, the three scans (all must pass).
 
 ## Review Focus
