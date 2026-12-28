@@ -143,8 +143,9 @@ A separate package, so the main app gains no permission before the phone has con
 
 | Probe says | Next |
 |---|---|
-| `READY` | Tasks 4 and 5 |
+| `READY` | Tasks 4 and 5. Nothing has started a VM yet: the first real start in Task 4 is the final proof |
 | `NEEDS_GRANT` | The grant failed: record why, stop |
+| `UNKNOWN` | The result cannot be trusted; find out why before deciding |
 | `API_BLOCKED`, `UNSUPPORTED` or `TOO_OLD` | Stop the milestone. Keep Tasks 1 and 2, record why |
 
 ### Task 3: The rules for starting a VM (core)
@@ -305,7 +306,7 @@ and in `SimulatedBackendTest`:
 **Files:** `android/src/org/androx/app/{MainActivity,NodeService,DeviceBackend}.java`, `core/src/main/java/org/androx/join/ClusterNode.java`, `core/src/test/java/org/androx/join/ClusterNodeCommandsTest.java`, `core/src/main/java/org/androx/web/WebAssets.java`, `docs/threat-model.md`, `README.md`; delete `AvfSupport.java` and `AvfSupportTest.java`.
 
 - [ ] **Step 1 (test first):** `ClusterNode.setRemoteStartAllowed(boolean)`, default true. When false, a paired peer's `start` gets a refusal and an audit entry, while `workloads` and `stop` still work. Run `./test.sh`, see it fail, implement, see it pass.
-- [ ] **Step 2:** `NodeService` keeps one `AvfDriver` and one `VmBackend` (images `vm:hello`, 1 GiB, 2 VMs) in `static` fields for the life of the process; a node restart reuses them. Stop node stops every running VM. After each new `ClusterNode` it calls `setRemoteStartAllowed(prefs.getBoolean("vm_remote", false))`. **To verify on the phone:** that VMs die when the app process dies.
+- [ ] **Step 2:** `NodeService` keeps one `AvfDriver` and one `VmBackend` (images `vm:hello`, 1 GiB, 2 VMs) in `static` fields for the life of the process; a node restart reuses them. Stop node calls `stopAll()` and shows its refusal. A `VmBackend` node refuses peer starts from the first message; after each new `ClusterNode` call `setRemoteStartAllowed(prefs.getBoolean("vm_remote", false))`. **To verify on the phone:** that VMs die when the app process dies.
 - [ ] **Step 3:** With `VmBackend`, the web page's "allow other devices" option is hidden and ignored: a stolen cookie on plain HTTP must not start real VMs.
 - [ ] **Step 4:** The app shows `VmReadiness.message()`, the grant command when `NEEDS_GRANT`, and the peer switch when `READY`. The web page drops its fixed "Simulated workloads" note and labels each row "simulated" unless its image starts with `vm:`.
 - [ ] **Step 5:** Threat model v6: guest escape, a paired peer starting VMs, memory and battery exhaustion, what the `adb` grant changes. README: grant, revoke (`adb shell pm revoke`), and that this is not a Linux system.

@@ -17,15 +17,21 @@ public class VmBackendTest {
         RuntimeException failStart;
         RuntimeException failDelete;
         RuntimeException failRunning;
+        Error crashStart;
+        boolean failDeleteAfterStart;
+        boolean upBeforeFailing;
 
         public void start(String vmName, String image, long memBytes) {
             calls.add("start " + vmName);
+            if (upBeforeFailing) up.add(vmName);
             if (failStart != null) throw failStart;
+            if (crashStart != null) throw crashStart;
             up.add(vmName);
         }
 
         public void delete(String vmName) {
             calls.add("delete " + vmName);
+            if (failDeleteAfterStart && up.contains(vmName)) throw new SecurityException("revoked");
             if (failDelete != null) throw failDelete;
             up.remove(vmName);
         }
@@ -113,5 +119,69 @@ public class VmBackendTest {
         driver.failStart = new IllegalStateException("did not boot");
         Check.throwsIllegalState(() -> start("b", MB));
         Check.equal(List.of("delete w2", "start w2", "delete w2"), driver.calls);
+    }
+
+    public void aVmThatCannotBeDeletedStillCountsAndCanStillBeStopped() {
+        Workload a = start("a", 256 * MB);
+        start("b", 256 * MB);
+        driver.failRunning = new SecurityException("service gone");
+        driver.failDelete = new SecurityException("service gone");
+        Check.equal(WorkloadState.STOPPED, backend.list().get(0).state());
+        Check.throwsIllegalState(() -> start("c", MB));
+        Check.throwsIllegalState(() -> backend.stop(a.id()));
+        driver.failRunning = null;
+        driver.failDelete = null;
+        backend.stop(a.id());
+        Check.equal(0, driver.up.size());
+        start("c", MB);
+    }
+
+    public void aHalfStartedVmThatCannotBeDeletedStillCounts() {
+        driver.upBeforeFailing = true;
+        driver.failStart = new IllegalStateException("did not boot");
+        VmBackend b = backend;
+        driver.failDelete = new SecurityException("revoked");
+        // The delete before the start must work for the start to be tried at all.
+        Check.throwsIllegalState(() -> b.start("x", "vm:hello", MB));
+        Check.equal(0, driver.up.size());
+
+        driver.failDelete = null;
+        driver.failDeleteAfterStart = true;
+        Check.throwsIllegalState(() -> start("y", 512 * MB));
+        Check.equal(1, driver.up.size());
+        Check.throwsIllegalState(() -> start("z", MB));
+        driver.failDeleteAfterStart = false;
+        driver.failStart = null;
+        driver.upBeforeFailing = false;
+        start("z", MB);
+        Check.equal(1, driver.up.size());
+    }
+
+    public void stopAllRemovesEveryVmAndReportsWhatItCouldNot() {
+        start("a", MB);
+        start("b", MB);
+        backend.stopAll();
+        Check.equal(0, driver.up.size());
+        start("c", MB);
+        driver.failDelete = new SecurityException("revoked");
+        Check.throwsIllegalState(() -> backend.stopAll());
+    }
+
+    public void anErrorFromTheDriverIsARefusalNotACrash() {
+        driver.crashStart = new NoSuchMethodError("internal/path");
+        driver.upBeforeFailing = true;
+        try {
+            start("a", MB);
+            throw new AssertionError("not refused");
+        } catch (IllegalStateException e) {
+            Check.equal("the phone could not start the VM", e.getMessage());
+        }
+        Check.equal(0, driver.up.size());
+    }
+
+    public void newestStoppedComesFirst() {
+        backend.stop(start("old", MB).id());
+        backend.stop(start("new", MB).id());
+        Check.equal("new", backend.list().get(0).name());
     }
 }

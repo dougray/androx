@@ -15,7 +15,8 @@ public enum VmReadiness {
     NEEDS_GRANT("Androx has not been given the virtual machine permission. Grant it from a computer with adb. "
             + "Workloads here are simulated."),
     API_BLOCKED("This phone does not let Androx reach its virtual machine functions. Workloads here are simulated."),
-    READY("This phone can run the small vm:hello virtual machine. It is not a Linux system and cannot run Docker.");
+    READY("Nothing was found in the way of running the small vm:hello virtual machine. "
+            + "It is not a Linux system and cannot run Docker.");
 
     private static final int FIRST_SDK_LOOKED_AT = 36; // Android 16
     private static final Pattern PACKAGE =

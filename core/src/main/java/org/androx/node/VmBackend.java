@@ -4,7 +4,9 @@ package org.androx.node;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -22,6 +24,8 @@ public final class VmBackend implements NodeBackend {
     private final Supplier<NodeStats> stats;
     private final List<Workload> running = new ArrayList<>();
     private final List<Workload> stopped = new ArrayList<>();
+    /** VMs the phone would not delete: they may still be up, so they count against both limits. */
+    private final Map<String, Workload> lingering = new LinkedHashMap<>();
     private long nextId = 1;
 
     public VmBackend(VmDriver driver, Set<String> images, long maxMemBytes, int maxRunning,
@@ -39,8 +43,15 @@ public final class VmBackend implements NodeBackend {
         return "android-vm";
     }
 
+    /** A real VM is started by a paired phone only once the owner has said so. */
     @Override
-    public synchronized NodeStats stats() {
+    public boolean peersMayStartByDefault() {
+        return false;
+    }
+
+    /** Not synchronized: a slow VM call must not stall status requests. */
+    @Override
+    public NodeStats stats() {
         return stats.get();
     }
 
@@ -58,66 +69,98 @@ public final class VmBackend implements NodeBackend {
             }
             used += w.memBytes();
         }
+        for (Workload w : lingering.values()) used += w.memBytes();
         if (stats.get().batteryPercent() <= 0) throw new IllegalStateException("battery empty");
-        if (running.size() >= maxRunning) throw new IllegalStateException("too many VMs running");
+        if (running.size() + lingering.size() >= maxRunning) throw new IllegalStateException("too many VMs running");
         if (memBytes > maxMemBytes - used) throw new IllegalStateException("not enough memory allowed for VMs");
         String id = "w" + nextId++;
+        // The platform keeps VMs by name, across restarts: never boot an old one under a new workload.
         try {
-            // The platform keeps VMs by name, across restarts: never boot an old one under a new workload.
             driver.delete(id);
-            driver.start(id, image, memBytes);
-        } catch (RuntimeException e) {
-            deleteQuietly(id);
-            throw new IllegalStateException("the phone could not start the VM: " + e.getMessage(), e);
+        } catch (RuntimeException | LinkageError e) {
+            throw new IllegalStateException("the phone could not start the VM", e);
         }
         Workload w = new Workload(id, name, image, memBytes, WorkloadState.RUNNING);
+        try {
+            driver.start(id, image, memBytes);
+        } catch (RuntimeException | LinkageError e) {
+            // The message is fixed because it can reach a peer; the detail stays in the cause.
+            if (!delete(id)) {
+                lingering.put(id, w);
+                retire(w); // listed, so that the owner can see it and stop it
+            }
+            throw new IllegalStateException("the phone could not start the VM", e);
+        }
         running.add(w);
         return w;
     }
 
     @Override
     public synchronized void stop(String workloadId) {
+        // A VM that would not delete earlier shows as stopped, but stopping it again is how to retry.
+        if (lingering.containsKey(workloadId)) {
+            if (!delete(workloadId)) throw new IllegalStateException("the phone could not stop the VM");
+            lingering.remove(workloadId);
+            reconcile(); // whatever made it undeletable may have passed for the others too
+            return;
+        }
         reconcile();
+        Workload up = null;
         for (Workload w : running) {
-            if (w.id().equals(workloadId)) {
-                try {
-                    driver.delete(workloadId);
-                } catch (RuntimeException e) {
-                    throw new IllegalStateException("the phone could not stop the VM: " + e.getMessage(), e);
-                }
-                running.remove(w);
-                retire(w);
-                return;
+            if (w.id().equals(workloadId)) up = w;
+        }
+        if (up == null) {
+            for (Workload w : stopped) {
+                if (w.id().equals(workloadId)) throw new IllegalArgumentException("already stopped: " + workloadId);
             }
+            throw new IllegalArgumentException("unknown workload: " + workloadId);
         }
-        for (Workload w : stopped) {
-            if (w.id().equals(workloadId)) throw new IllegalArgumentException("already stopped: " + workloadId);
-        }
-        throw new IllegalArgumentException("unknown workload: " + workloadId);
+        if (!delete(workloadId)) throw new IllegalStateException("the phone could not stop the VM");
+        running.remove(up);
+        retire(up);
     }
 
-    /** Running workloads first, so a truncated reply to a peer never hides one behind old stopped ones. */
+    /** For "Stop node": removes every VM that is or may be up, and says so if any could not be removed. */
+    public synchronized void stopAll() {
+        reconcile();
+        for (Workload w : new ArrayList<>(running)) {
+            if (delete(w.id())) {
+                running.remove(w);
+                retire(w);
+            }
+        }
+        if (!running.isEmpty() || !lingering.isEmpty()) {
+            throw new IllegalStateException("the phone could not stop every VM");
+        }
+    }
+
+    /**
+     * Running workloads first, then stopped ones newest first, so a truncated reply to a peer drops the oldest.
+     */
     @Override
     public synchronized List<Workload> list() {
         reconcile();
         List<Workload> out = new ArrayList<>(running);
-        out.addAll(stopped);
+        for (int i = stopped.size() - 1; i >= 0; i--) out.add(stopped.get(i));
         return Collections.unmodifiableList(out);
     }
 
-    /** Drops VMs that are no longer up. One that cannot be asked about is removed and counted as stopped. */
+    /** Retries deletions that failed, and drops VMs that are no longer up or cannot be asked about. */
     private void reconcile() {
+        for (String id : new ArrayList<>(lingering.keySet())) {
+            if (delete(id)) lingering.remove(id);
+        }
         for (Workload w : new ArrayList<>(running)) {
             boolean up;
             try {
                 up = driver.running(w.id());
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
                 up = false;
             }
             if (!up) {
-                deleteQuietly(w.id());
                 running.remove(w);
                 retire(w);
+                if (!delete(w.id())) lingering.put(w.id(), w);
             }
         }
     }
@@ -127,11 +170,12 @@ public final class VmBackend implements NodeBackend {
         if (stopped.size() > STOPPED_KEPT) stopped.remove(0);
     }
 
-    private void deleteQuietly(String vmName) {
+    private boolean delete(String vmName) {
         try {
             driver.delete(vmName);
-        } catch (RuntimeException e) {
-            // Best effort: the caller is already reporting the failure, or the VM is already gone.
+            return true;
+        } catch (RuntimeException | LinkageError e) {
+            return false;
         }
     }
 }
