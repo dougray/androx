@@ -22,6 +22,7 @@ public class ProbeActivity extends Activity {
 
     private final StringBuilder report = new StringBuilder();
     private boolean apiVisible = true;
+    private boolean unreliable;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -49,12 +50,16 @@ public class ProbeActivity extends Activity {
 
         // The control: the full Linux guest classes, which an ordinary app should be refused.
         boolean needed = apiVisible;
+        apiVisible = true;
         constructor("VirtualMachineCustomImageConfig$Builder");
+        if (apiVisible) unreliable = true; // Android's rules look switched off, so "visible" proves nothing
+        line("control", apiVisible ? "NOT BLOCKED, result unreliable" : "blocked");
         apiVisible = needed;
 
         int capabilities = capabilities();
-        line("readiness", VmReadiness.of(new VmReadiness.VmFacts(
-                Build.VERSION.SDK_INT, feature, granted, apiVisible, capabilities)).name());
+        String readiness = VmReadiness.of(new VmReadiness.VmFacts(
+                Build.VERSION.SDK_INT, feature, granted, apiVisible, capabilities)).name();
+        line("readiness", unreliable ? "UNKNOWN" : readiness);
 
         TextView text = new TextView(this);
         text.setText(report);
@@ -74,7 +79,10 @@ public class ProbeActivity extends Activity {
             line("capabilities", String.valueOf(value));
             return value;
         } catch (Throwable t) {
-            line("capabilities", t.getClass().getSimpleName());
+            // A failure inside the call is wrapped; the cause is the real reason. It is not a verdict on the phone.
+            Throwable cause = t.getCause() == null ? t : t.getCause();
+            line("capabilities", cause.getClass().getName());
+            unreliable = true;
             return 0;
         }
     }

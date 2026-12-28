@@ -13,6 +13,11 @@ import java.util.List;
 public interface NodeBackend {
     String backendName();
 
+    /** Whether paired peers may start workloads here before the owner has chosen. */
+    default boolean peersMayStartByDefault() {
+        return true;
+    }
+
     NodeStats stats();
 
     Workload start(String name, String image, long memBytes);

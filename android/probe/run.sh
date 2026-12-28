@@ -10,7 +10,7 @@ SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/homebrew/share/android-commandline
 ADB="$SDK/platform-tools/adb"
 [ -x "$ADB" ] || ADB="$(command -v adb)"
 APK=build/androx-probe.apk
-[ -f "$APK" ] || { echo "build it first: android/probe/build.sh" >&2; exit 2; }
+./build.sh >/dev/null   # never test a stale probe
 a() { "$ADB" -s "$SERIAL" "$@"; }
 
 # The result only means something if nothing has loosened Android's hidden-API rules on this device.
@@ -36,7 +36,14 @@ if a shell pm grant org.androx.probe android.permission.MANAGE_VIRTUAL_MACHINE; 
 else
   echo "pm grant=failed"
 fi
-a logcat -c
 a shell am start -W -n org.androx.probe/.ProbeActivity >/dev/null
 sleep 3
-a logcat -d | grep -E 'androx-probe|Accessing hidden .*virtualmachine' | sed -E 's/^.{18} +[0-9]+ +[0-9]+ //' || true
+# Only this app's lines: the device log is not cleared.
+pid="$(a shell pidof org.androx.probe | tr -d '\r')" || pid=""
+[ -n "$pid" ] || { echo "no report: the probe is not running (is the screen unlocked?)" >&2; exit 1; }
+report="$(a logcat -d --pid="$pid" | grep -E 'androx-probe|Accessing hidden .*virtualmachine' | sed -E 's/^.{18} +[0-9]+ +[0-9]+ //')" || report=""
+echo "$report"
+case "$report" in
+  *readiness=*) ;;
+  *) echo "no report: the probe did not finish" >&2; exit 1 ;;
+esac

@@ -41,7 +41,7 @@ public final class ClusterNode {
     private final TrustedNodes trusted;
     private final Clock clock;
     private final AuditLog audit;
-    private volatile boolean remoteStartAllowed = true;
+    private volatile boolean remoteStartAllowed;
     private final JoinResponder responder;
     private final Map<String, Long> sent = new ConcurrentHashMap<>();
     private final Map<String, Object> peerLocks = new ConcurrentHashMap<>();
@@ -58,6 +58,7 @@ public final class ClusterNode {
         this.trusted = trustFile == null ? new TrustedNodes() : TrustedNodes.open(trustFile);
         this.id = id;
         this.backend = backend;
+        this.remoteStartAllowed = backend.peersMayStartByDefault(); // before the listener opens
         this.net = net;
         this.pairing = new PairingService(clock, PAIRING_TTL, MAX_PAIRING_ATTEMPTS, rng);
         this.audit = new AuditLog(clock);
