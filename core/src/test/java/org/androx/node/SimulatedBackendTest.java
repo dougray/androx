@@ -103,4 +103,9 @@ public class SimulatedBackendTest {
         n.stop(n.start("old", "img/old", GB).id());
         Check.equal(2, ClusterState.empty().withNode("n1", n.list()).nodes().get("n1").size());
     }
+
+    public void aSimulatedNodeNeverAcceptsARealVmImage() {
+        SimulatedBackend b = new SimulatedBackend(0, 1L << 30, 50);
+        Check.throwsIllegalArgument(() -> b.start("a", "vm:hello", 1024));
+    }
 }

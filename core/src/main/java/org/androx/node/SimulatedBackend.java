@@ -37,6 +37,7 @@ public final class SimulatedBackend implements NodeBackend {
     public Workload start(String name, String image, long memBytes) {
         Fields.requireText(name, "workload name");
         Fields.requireText(image, "workload image");
+        if (image.startsWith("vm:")) throw new IllegalArgumentException("a simulated node cannot run a real VM");
         if (memBytes <= 0) throw new IllegalArgumentException("memBytes must be positive");
         for (Workload w : workloads) {
             if (w.state() == WorkloadState.RUNNING && w.name().equals(name)) {
