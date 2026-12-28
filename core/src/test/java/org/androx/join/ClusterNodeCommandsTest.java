@@ -6,7 +6,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import org.androx.identity.NodeIdentity;
+import org.androx.node.NodeStats;
 import org.androx.node.SimulatedBackend;
+import org.androx.node.VmBackend;
+import org.androx.node.VmDriver;
 import org.androx.node.Workload;
 import org.androx.node.WorkloadState;
 import org.androx.testing.Check;
@@ -102,5 +105,37 @@ public class ClusterNodeCommandsTest {
         a.handle(start);
         a.handle(start);
         Check.equal(1, a.localWorkloads().size());
+    }
+
+    public void aNodeCanRefuseStartsFromPeersButStillListAndStop() {
+        ClusterNode[] n = pair();
+        ClusterNode a = n[0];
+        ClusterNode b = n[1];
+        Workload mine = a.startOn(a.nodeId(), "mine", "alpine", MB);
+        a.setRemoteStartAllowed(false);
+        Check.throwsIllegalState(() -> b.startOn(a.nodeId(), "theirs", "alpine", MB));
+        Check.equal(1, a.localWorkloads().size());
+        Check.isTrue(a.audit().events().stream().anyMatch(e -> e.kind().equals("cmd.refused")), "refusal not audited");
+        Check.equal(1, b.workloadsOf(a.nodeId()).items().size());
+        b.stopOn(a.nodeId(), mine.id());
+        Check.equal(WorkloadState.STOPPED, a.localWorkloads().get(0).state());
+        a.startOn(a.nodeId(), "still-mine", "alpine", MB);
+        a.setRemoteStartAllowed(true);
+        b.startOn(a.nodeId(), "theirs", "alpine", MB);
+    }
+
+    public void aRealVmNodeRefusesPeerStartsFromTheFirstMessage() {
+        VmDriver driver = new VmDriver() {
+            public void start(String vmName, String image, long memBytes) {}
+            public void delete(String vmName) {}
+            public boolean running(String vmName) { return true; }
+        };
+        VmBackend vms = new VmBackend(driver, java.util.Set.of("vm:hello"), GB, 2, () -> new NodeStats(0, GB, 50));
+        ClusterNode a = new ClusterNode("a.local", NodeIdentity.generate(), vms, clock, net);
+        ClusterNode b = node("b.local", NodeIdentity.generate());
+        b.confirm(b.joinPending("a.local", a.issuePairingCode()));
+        Check.throwsIllegalState(() -> b.startOn(a.nodeId(), "x", "vm:hello", MB));
+        a.setRemoteStartAllowed(true);
+        b.startOn(a.nodeId(), "x", "vm:hello", MB);
     }
 }
