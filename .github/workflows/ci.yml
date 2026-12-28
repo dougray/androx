@@ -48,6 +48,7 @@ jobs:
           fi
       - run: ./test.sh
       - run: android/build.sh
+      - run: android/probe/build.sh
 
   codeql:
     runs-on: ubuntu-latest
